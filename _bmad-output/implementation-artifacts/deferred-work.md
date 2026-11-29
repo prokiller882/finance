@@ -18,3 +18,7 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-3-схема-v4-без-потери-полей.md`
   summary: `validateState()` не проверяет ссылки `transaction.obligationId`, `plannedPayment.obligationId`, `sourceTransactionId` и уникальность `obligations[].id`.
   evidence: Поля v4 добавлены в 1.3, но семантика обязательств отложена на эпики 2–5; до появления сущности `obligations` любой импорт с непустым `obligationId` проходит проверку и оставляет висячую ссылку.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-4-системные-категории-не-выбираются-вручную.md`
+  summary: План с `sys-interest` и `obligationId` нельзя оплатить: `payPlannedPayment()` создаёт операцию без `obligationId`, и `store.commit()` возвращает `{ ok: false, reason: 'invalid' }` с общим тостом.
+  evidence: План с системной категорией появляется только импортом (UI её не предлагает); перенос `obligationId` при оплате и разбивка на тело/проценты — эпик 3, спека 1.4 их явно исключает. Данные при отказе не меняются.

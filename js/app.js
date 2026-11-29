@@ -2,7 +2,13 @@ import { createStore } from './store.js';
 import * as storage from './storage.js';
 import { createRouter } from './router.js';
 import { createSeedState } from './seed.js';
-import { Category, PaymentOccurrence, PlannedPayment, Transaction } from './models/index.js';
+import {
+  Category,
+  PaymentOccurrence,
+  PlannedPayment,
+  Transaction,
+  ValidationError,
+} from './models/index.js';
 import { todayISO } from './format.js';
 import { occursOn } from './recurrence.js';
 import { newId } from './util.js';
@@ -284,7 +290,13 @@ const actions = {
 
   deleteCategory(id) {
     return store.commit((state) => {
-      state.categories = state.categories.filter((category) => category.id !== id);
+      const category = state.categories.find((item) => item.id === id);
+      // Системные категории нужны отчётам и обязательствам: отказ без
+      // побочных изменений, операции, планы и бюджеты остаются прежними.
+      if (category?.system) {
+        throw new ValidationError('category', 'id', 'Системную категорию нельзя удалить.');
+      }
+      state.categories = state.categories.filter((item) => item.id !== id);
       state.budgets = (Array.isArray(state.budgets) ? state.budgets : [])
         .filter((budget) => budget.categoryId !== id);
       for (const transaction of state.transactions) {

@@ -63,6 +63,9 @@ export function createPlannedPaymentSheet(app, { calendar = null } = {}) {
   function fillCategories() {
     const categories = app.state.categories
       .filter((category) => category.kind === type)
+      // Системные категории вручную не выбираются. При правке текущая
+      // системная категория остаётся в списке, иначе связь потеряется.
+      .filter((category) => !category.system || category.id === editing?.categoryId)
       .map((category) => ({ value: category.id, label: category.name }));
 
     categories.unshift({ value: '', label: 'Без категории' });

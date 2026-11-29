@@ -9,8 +9,10 @@ import {
   Transaction,
   ValidationError,
   DEFAULT_CATEGORY_ICON,
+  SYSTEM_INTEREST_CATEGORY_ID,
   anchorDayFor,
   categoryColorFor,
+  createSystemInterestCategory,
   isISODateTime,
   isNonEmptyString,
   isPlainObject,
@@ -176,6 +178,40 @@ function v4Array(value, path, warnings) {
 }
 
 /**
+ * Приводит категории к v4 и гарантирует ровно одну каноническую системную
+ * категорию. Категория с её id не дублируется, а приводится к каноническому
+ * виду; неизвестные ключи при этом сохраняются.
+ */
+function migrateCategories(categories, warnings) {
+  const canonical = createSystemInterestCategory();
+  let systemSeen = false;
+  const next = [];
+
+  categories.forEach((category, index) => {
+    const source = isPlainObject(category) ? category : {};
+    const prepared = {
+      ...source,
+      name: typeof source.name === 'string' ? source.name.trim() : source.name,
+      color: source.color || categoryColorFor(source.name || ''),
+      icon: source.icon || DEFAULT_CATEGORY_ICON,
+    };
+    const migrated = applyV4Fields(prepared, V4_CATEGORY_FIELDS, `categories[${index}]`, warnings);
+
+    if (migrated.id !== SYSTEM_INTEREST_CATEGORY_ID) {
+      next.push(migrated);
+      return;
+    }
+    // Повторный id системной категории отбрасываем: id должен остаться один.
+    if (systemSeen) return;
+    systemSeen = true;
+    next.push({ ...migrated, ...canonical });
+  });
+
+  if (!systemSeen) next.push(canonical);
+  return next;
+}
+
+/**
  * Приводит данные к текущей схеме. Миграция намеренно не проверяет ссылки:
  * это делает validateState(), чтобы повреждённый файл не был принят частично.
  * Неизвестные поля и верхнеуровневые ключи сохраняются как есть.
@@ -237,16 +273,7 @@ export function migrate(data) {
       };
       return applyV4Fields(next, V4_ACCOUNT_FIELDS, `accounts[${index}]`, warnings);
     }),
-    categories: data.categories.map((category, index) => {
-      const source = isPlainObject(category) ? category : {};
-      const next = {
-        ...source,
-        name: typeof source.name === 'string' ? source.name.trim() : source.name,
-        color: source.color || categoryColorFor(source.name || ''),
-        icon: source.icon || DEFAULT_CATEGORY_ICON,
-      };
-      return applyV4Fields(next, V4_CATEGORY_FIELDS, `categories[${index}]`, warnings);
-    }),
+    categories: migrateCategories(data.categories, warnings),
     transactions: data.transactions.map((transaction, index) => {
       const source = isPlainObject(transaction) ? transaction : {};
       const createdAt = source.createdAt || source.updatedAt || updatedAt;
@@ -425,11 +452,15 @@ export function validateState(state) {
         categoryById.set(category.id, category);
       }
 
-      const nameKey = `${category.kind}:${category.name.toLowerCase()}`;
-      if (categoryNameKeys.has(nameKey)) {
-        addError(`${path}.name`, 'Категория с таким названием и типом уже существует.');
-      } else {
-        categoryNameKeys.add(nameKey);
+      // Системные категории не участвуют в проверке уникальности (kind, name):
+      // пользовательская «Проценты по обязательствам» может жить рядом с ними.
+      if (!category.system) {
+        const nameKey = `${category.kind}:${category.name.toLowerCase()}`;
+        if (categoryNameKeys.has(nameKey)) {
+          addError(`${path}.name`, 'Категория с таким названием и типом уже существует.');
+        } else {
+          categoryNameKeys.add(nameKey);
+        }
       }
     });
   }
@@ -471,6 +502,14 @@ export function validateState(state) {
         addError(`${path}.categoryId`, 'Категория операции не найдена.');
       } else if (category.kind !== transaction.type) {
         addError(`${path}.categoryId`, 'Тип категории не совпадает с типом операции.');
+      } else if (
+        transaction.categoryId === SYSTEM_INTEREST_CATEGORY_ID
+        && transaction.obligationId === null
+      ) {
+        addError(
+          `${path}.categoryId`,
+          'Системная категория процентов допустима только у операции по обязательству.',
+        );
       }
     }
   }

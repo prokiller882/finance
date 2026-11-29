@@ -45,6 +45,9 @@ export function createTransactions(app) {
 
     const categories = state.categories
       .filter((category) => type === 'all' || type === 'transfer' || category.kind === type)
+      // Системные категории в фильтре не предлагаются: их видно в строках
+      // операций по id, но выбрать вручную нельзя.
+      .filter((category) => !category.system)
       .map((category) => ({ value: category.id, label: category.name }));
 
     if (type !== 'transfer') categories.push({ value: 'none', label: 'Без категории' });

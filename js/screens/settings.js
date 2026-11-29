@@ -129,7 +129,11 @@ export function createSettings(app) {
     ];
 
     for (const group of groups) {
-      const categories = state.categories.filter((category) => category.kind === group.kind);
+      // Системные категории не показываем: ими управляет приложение,
+      // удаление всё равно отклоняется действием.
+      const categories = state.categories.filter(
+        (category) => category.kind === group.kind && !category.system,
+      );
       categoriesList.append(el('li', { class: 'row' }, [
         el('span', { class: 'row__title', text: group.title }),
       ]));
@@ -331,7 +335,9 @@ export function createSettings(app) {
 
     const kind = categoryKind.value;
     const duplicate = app.state.categories.some(
-      (category) => category.kind === kind && category.name.toLowerCase() === name.toLowerCase(),
+      (category) => !category.system
+        && category.kind === kind
+        && category.name.toLowerCase() === name.toLowerCase(),
     );
     if (duplicate) {
       app.toast('Такая категория уже есть');

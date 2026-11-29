@@ -14,6 +14,11 @@ export const CATEGORY_COLORS = [
 ];
 export const DEFAULT_CATEGORY_ICON = 'tag';
 
+// Системная категория процентов по обязательствам: один источник канонических
+// полей для seed и миграции. Пользователь не может выбрать или удалить её.
+export const SYSTEM_INTEREST_CATEGORY_ID = 'sys-interest';
+export const SYSTEM_INTEREST_CATEGORY_NAME = 'Проценты по обязательствам';
+
 const KIND_SET = new Set(CATEGORY_KINDS);
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const ICON_RE = /^[a-z0-9-]{1,32}$/;
@@ -37,8 +42,8 @@ export class Category {
     this.kind = data.kind;
     this.color = data.color;
     this.icon = data.icon;
-    // Поля схемы v4. Системные категории и метки пока не используются в UI:
-    // 1.3 добавляет только поля и умолчания, поведение — в следующих эпиках.
+    // Поля схемы v4. С 1.4 `system` управляет выбором категории, списком
+    // настроек и запретом удаления; `mark` пока не используется в UI.
     this.system = data.system ?? false;
     this.mark = data.mark ?? null;
 
@@ -108,4 +113,19 @@ export class Category {
       mark: this.mark,
     };
   }
+}
+
+/**
+ * Каноническая системная категория процентов. Возвращает plain-объект,
+ * пригодный для state и localStorage; id и название фиксированы.
+ */
+export function createSystemInterestCategory() {
+  return Category.create(
+    {
+      name: SYSTEM_INTEREST_CATEGORY_NAME,
+      kind: 'expense',
+      system: true,
+    },
+    { id: SYSTEM_INTEREST_CATEGORY_ID },
+  ).toJSON();
 }

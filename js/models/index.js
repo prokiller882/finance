@@ -11,7 +11,10 @@ export {
   CATEGORY_COLORS,
   CATEGORY_KINDS,
   DEFAULT_CATEGORY_ICON,
+  SYSTEM_INTEREST_CATEGORY_ID,
+  SYSTEM_INTEREST_CATEGORY_NAME,
   categoryColorFor,
+  createSystemInterestCategory,
 } from './category.js';
 export { Budget } from './budget.js';
 export {

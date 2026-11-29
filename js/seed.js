@@ -1,5 +1,5 @@
 import { SCHEMA_VERSION } from './schema.js';
-import { Category } from './models/index.js';
+import { Category, createSystemInterestCategory } from './models/index.js';
 import { newId } from './util.js';
 
 const EXPENSE_CATEGORIES = ['Продукты', 'Кафе', 'Транспорт', 'Жильё', 'Связь', 'Здоровье', 'Развлечения', 'Одежда', 'Прочее'];
@@ -9,6 +9,7 @@ export function createSeedState() {
   const categories = [
     ...EXPENSE_CATEGORIES.map((name) => Category.create({ name, kind: 'expense' }).toJSON()),
     ...INCOME_CATEGORIES.map((name) => Category.create({ name, kind: 'income' }).toJSON()),
+    createSystemInterestCategory(),
   ];
 
   return {
