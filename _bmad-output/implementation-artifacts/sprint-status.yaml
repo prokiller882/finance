@@ -29,18 +29,18 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 11-23-2026 13:02
-last_updated: 11-29-2026 16:30
+last_updated: 11-29-2026 16:45
 project: test-app
 project_key: NOKEY
 tracking_system: file-system
 story_location: _bmad-output/implementation-artifacts
 development_status:
-  epic-1: in-progress
+  epic-1: done
   1-1-сохранение-честно-сообщает-результат: done
   1-2-безопасный-режим-вместо-пустого-приложения: done
-  1-3-схема-v4-без-потери-полей: review
-  1-4-системные-категории-не-выбираются-вручную: review
-  epic-1-retrospective: optional
+  1-3-схема-v4-без-потери-полей: done
+  1-4-системные-категории-не-выбираются-вручную: done
+  epic-1-retrospective: done
 
   epic-2: backlog
   2-1-создание-обязательства-и-его-блок-на-обзоре: backlog
@@ -83,3 +83,77 @@ development_status:
   6-4-внимание-календаря-вместо-обзора: backlog
   6-5-прогноз-остатка-на-конец-месяца: backlog
   epic-6-retrospective: optional
+action_items:
+  - id: "epic-1-retro-item-1-загрузка-не-перезаписывать-уже-v4-файл-б"
+    epic: 1
+    action: "Загрузка: не перезаписывать уже-v4 файл без необходимости, различать
+      причины no-space в тексте и действиях safe mode"
+    owner: "stas"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-11-29.md"
+  - id: "epic-1-retro-item-2-ограничить-rev-безопасным-потолком-и-гар"
+    epic: 1
+    action: "Ограничить rev безопасным потолком и гарантировать восстановление при
+      переполнении"
+    owner: "stas"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-11-29.md"
+  - id: "epic-1-retro-item-3-сохранять-сырую-копию-перед-нормализацие"
+    epic: 1
+    action: "Сохранять сырую копию перед нормализацией полей v4 или показывать old→new
+      и требовать подтверждения"
+    owner: "stas"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-11-29.md"
+  - id: "epic-1-retro-item-4-подтверждать-восстановление-pre-v4-в-cor"
+    epic: 1
+    action: "Подтверждать восстановление pre-v4 в corrupt и явно указывать копию :corrupt"
+    owner: "stas"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-11-29.md"
+  - id: "epic-1-retro-item-5-дать-удаление-или-выгрузку-копии-corrupt"
+    epic: 1
+    action: "Дать удаление или выгрузку копии :corrupt для освобождения квоты"
+    owner: "stas"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-11-29.md"
+  - id: "epic-1-retro-item-6-storage-событие-применять-запись-при-рав"
+    epic: 1
+    action: "Storage-событие: применять запись при равном rev с новым updatedAt и
+      не отбрасывать warnings"
+    owner: "stas"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-11-29.md"
+  - id: "epic-1-retro-item-7-вынести-общие-предикаты-пайплайн-импорта"
+    epic: 1
+    action: "Вынести общие предикаты, пайплайн импорта/восстановления и единый канал
+      ошибок; разгрузить storage.js, app.js, settings.js"
+    owner: "stas"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-11-29.md"
+  - id: "epic-1-retro-item-8-согласовать-ad-1-ad-2-ad-5-ad-17-prd-и-e"
+    epic: 1
+    action: "Согласовать AD-1/AD-2/AD-5/AD-17, PRD и epics с фактическим поведением
+      v4 и safe mode"
+    owner: "stas"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-11-29.md"
+  - id: "epic-1-retro-item-9-исправить-шаг-чек-листа-удаления-sys-int"
+    epic: 1
+    action: "Исправить шаг чек-листа удаления sys-interest и добавить v1-фикстуру
+      миграции"
+    owner: "stas"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-11-29.md"
+  - id: "epic-1-retro-item-10-процесс-перед-закрытием-эпика-прогонять"
+    epic: 1
+    action: "Процесс: перед закрытием эпика прогонять кросс-сторис ревью границ"
+    owner: "stas"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-11-29.md"
+  - id: "epic-1-retro-item-11-процесс-включать-ключ-сторис-в-subject-к"
+    epic: 1
+    action: "Процесс: включать ключ сторис в subject коммита для атрибуции git_evidence"
+    owner: "stas"
+    status: open
+    ref: "_bmad-output/implementation-artifacts/epic-1-retro-2026-11-29.md"
