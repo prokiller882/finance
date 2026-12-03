@@ -22,6 +22,7 @@ export {
   createSystemInterestCategory,
 } from './category.js';
 export { Budget } from './budget.js';
+export { ObligationAdjustment } from './obligationAdjustment.js';
 export {
   ValidationError,
   assert,

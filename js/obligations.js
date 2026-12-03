@@ -112,6 +112,56 @@ export function remainingAsOf(state, obligationId, asOf) {
   return Math.max(0, remaining);
 }
 
+export function rawRemainingAsOf(state, obligationId, asOf) {
+  const obligation = (state.obligations || []).find((item) => item.id === obligationId);
+  if (!obligation) return null;
+  let remaining = obligation.initialPrincipal;
+  for (const transaction of state.transactions || []) {
+    if (transaction.obligationId === obligationId
+      && Number.isSafeInteger(transaction.principal) && transaction.principal > 0
+      && transaction.date <= asOf) remaining -= transaction.principal;
+  }
+  for (const adjustment of state.obligationAdjustments || []) {
+    if (adjustment.obligationId === obligationId
+      && Number.isSafeInteger(adjustment.delta) && adjustment.date <= asOf) remaining += adjustment.delta;
+  }
+  return remaining;
+}
+
+export function obligationAdjustmentRefusal(state, obligationId, input = {}, today = todayISO()) {
+  const obligation = (state.obligations || []).find((item) => item.id === obligationId);
+  if (!obligation) return { reason: 'missing', message: 'Обязательство не найдено.' };
+  const { delta, date } = input;
+  if (!Number.isSafeInteger(delta) || delta === 0) {
+    return { reason: 'delta', message: 'Введите ненулевую сумму корректировки.' };
+  }
+  if (typeof date !== 'string' || !ISO_DATE_RE.test(date)) {
+    return { reason: 'date', message: 'Укажите дату корректировки.' };
+  }
+  const paymentDates = (state.transactions || [])
+    .filter((transaction) => transaction.obligationId === obligationId
+      && Number.isSafeInteger(transaction.principal) && transaction.principal > 0)
+    .map((transaction) => transaction.date).filter(Boolean).sort();
+  const lastPayment = paymentDates.at(-1);
+  if (lastPayment && date < lastPayment) {
+    return { reason: 'beforePayment', message: `Дата корректировки не может быть раньше последней оплаты (${lastPayment}).` };
+  }
+  const dates = new Set([today, ...paymentDates, date]);
+  for (const adjustment of state.obligationAdjustments || []) {
+    if (adjustment.obligationId === obligationId && adjustment.date) dates.add(adjustment.date);
+  }
+  const withNext = {
+    ...state,
+    obligationAdjustments: [...(state.obligationAdjustments || []), { obligationId, delta, date }],
+  };
+  for (const checkDate of dates) {
+    if (rawRemainingAsOf(withNext, obligationId, checkDate) < 0) {
+      return { reason: 'negative', message: `Корректировка уводит остаток в минус на дату ${checkDate}.` };
+    }
+  }
+  return null;
+}
+
 /** План-проекция обязательства: тот самый «ровно один» из инварианта. */
 export function obligationPlan(state, obligationId) {
   return (state.plannedPayments || []).find((plan) => plan.obligationId === obligationId) || null;

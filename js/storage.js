@@ -1,6 +1,8 @@
 import { createSeedState } from './seed.js';
 import { toISO, todayISO } from './format.js';
-import { projectionPlanInput, remainingAsOf } from './obligations.js';
+import {
+  projectionPlanInput, remainingAsOf, obligationAdjustmentRefusal,
+} from './obligations.js';
 import { newId } from './util.js';
 import { SCHEMA_VERSION } from './schema.js';
 import { OBLIGATION_ACCOUNT_KINDS } from './accounts.js';
@@ -8,6 +10,7 @@ import {
   Budget,
   Category,
   Obligation,
+  ObligationAdjustment,
   OBLIGATION_TYPES,
   OBLIGATION_NAME_MAX_LENGTH,
   PaymentOccurrence,
@@ -426,11 +429,23 @@ export function migrate(data) {
       if (!isPlainObject(adjustment)) {
         warnings.push({
           path: `obligationAdjustments[${index}]`,
-          message: 'Корректировка обязательства должна быть объектом. Подставлена пустая запись.',
+          message: 'Корректировка обязательства должна быть объектом — запись удалена.',
         });
+        return null;
       }
-      return isPlainObject(adjustment) ? { ...adjustment } : {};
-    }),
+      try {
+        return {
+          ...adjustment,
+          ...ObligationAdjustment.fromJSON(adjustment).toJSON(),
+        };
+      } catch {
+        warnings.push({
+          path: `obligationAdjustments[${index}]`,
+          message: 'Некорректная корректировка обязательства — запись удалена.',
+        });
+        return null;
+      }
+    }).filter(Boolean),
   };
 
   // История 2.2: у неархивного обязательства ровно один план-проекция.
@@ -843,13 +858,31 @@ export function validateState(state) {
     }
   }
 
+  const adjustmentIds = new Set();
   if (!Array.isArray(state.obligationAdjustments)) {
     addError('obligationAdjustments', 'Раздел корректировок обязательств должен быть массивом.');
   } else {
     state.obligationAdjustments.forEach((adjustment, index) => {
-      if (!isPlainObject(adjustment)) {
-        addError(`obligationAdjustments[${index}]`, 'Корректировка обязательства должна быть объектом.');
+      const path = `obligationAdjustments[${index}]`;
+      const parsed = entityFromJSON(ObligationAdjustment, adjustment, path, errors);
+      if (!parsed) return;
+      if (adjustmentIds.has(parsed.id)) addError(`${path}.id`, 'Повторяющийся id корректировки.');
+      adjustmentIds.add(parsed.id);
+      if (!obligationIds.has(parsed.obligationId)) {
+        addError(`${path}.obligationId`, 'Обязательство корректировки не найдено.');
+        return;
       }
+      const refusal = obligationAdjustmentRefusal(
+        {
+          ...state,
+          obligationAdjustments: state.obligationAdjustments.filter((item) => item !== adjustment),
+        },
+        parsed.obligationId,
+        { delta: parsed.delta, date: parsed.date },
+        todayISO(),
+      );
+      if (refusal?.reason === 'beforePayment') addError(`${path}.date`, refusal.message);
+      if (refusal?.reason === 'negative') addError(`${path}.delta`, refusal.message);
     });
   }
 

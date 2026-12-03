@@ -7,6 +7,7 @@ const OBLIGATION_ADD_PATH = '/obligation/add';
 const EDIT_PATH_RE = /^\/edit\/([^/]+)$/;
 const PLAN_EDIT_PATH_RE = /^\/calendar\/edit\/([^/]+)$/;
 const OBLIGATION_EDIT_PATH_RE = /^\/obligation\/edit\/([^/]+)$/;
+const OBLIGATION_CORRECT_PATH_RE = /^\/obligation\/correct\/([^/]+)$/;
 const REPORT_KEYS = new Set(['balance', 'income', 'cashflow']);
 
 export function createRouter({ screens, overlays = {}, defaultPath = DEFAULT_PATH }) {
@@ -106,6 +107,19 @@ export function createRouter({ screens, overlays = {}, defaultPath = DEFAULT_PAT
         transactionId: null,
         planId: null,
         obligationId: decodeId(obligationMatch[1]),
+        basePath: DEFAULT_PATH,
+      };
+    }
+
+    const correctMatch = path.match(OBLIGATION_CORRECT_PATH_RE);
+    if (correctMatch) {
+      return {
+        name: 'obligationCorrect',
+        path,
+        mode: 'create',
+        transactionId: null,
+        planId: null,
+        obligationId: decodeId(correctMatch[1]),
         basePath: DEFAULT_PATH,
       };
     }
@@ -230,7 +244,9 @@ export function createRouter({ screens, overlays = {}, defaultPath = DEFAULT_PAT
     overlayBasePath = base.path;
 
     const isTransaction = overlay.name === 'transaction';
-    const title = overlay.name === 'obligation'
+    const title = overlay.name === 'obligationCorrect'
+      ? 'Корректировка остатка'
+      : overlay.name === 'obligation'
       ? (overlay.mode === 'edit' ? 'Правка условий' : 'Новое обязательство')
       : isTransaction
         ? (overlay.mode === 'edit' ? 'Редактировать операцию' : 'Новая операция')

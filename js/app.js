@@ -5,6 +5,7 @@ import { createSeedState } from './seed.js';
 import {
   Category,
   Obligation,
+  ObligationAdjustment,
   PaymentOccurrence,
   PlannedPayment,
   Transaction,
@@ -13,7 +14,9 @@ import {
 } from './models/index.js';
 import { todayISO, toISO } from './format.js';
 import { occursOn } from './recurrence.js';
-import { projectionPlanInput, obligationEditRefusal, firstPaymentDate } from './obligations.js';
+import {
+  projectionPlanInput, obligationEditRefusal, firstPaymentDate, obligationAdjustmentRefusal,
+} from './obligations.js';
 import { newId } from './util.js';
 import { accountBalance } from './reports/balanceSheet.js';
 import {
@@ -29,6 +32,7 @@ import { createCalendar } from './screens/calendar.js';
 import { createTransactionSheet } from './components/transactionSheet.js';
 import { createPlannedPaymentSheet } from './components/plannedPaymentSheet.js';
 import { createObligationSheet } from './components/obligationSheet.js';
+import { createObligationCorrectSheet } from './components/obligationCorrectSheet.js';
 import { createReports } from './screens/reports.js';
 import { createSettings } from './screens/settings.js';
 import { createSafeMode } from './screens/safeMode.js';
@@ -342,6 +346,16 @@ const actions = {
     });
   },
 
+  createObligationAdjustment(obligationId, input) {
+    return store.commit((state) => {
+      const refusal = obligationAdjustmentRefusal(state, obligationId, input);
+      if (refusal) throw new ValidationError('obligationAdjustment', refusal.reason, refusal.message);
+      state.obligationAdjustments.push(ObligationAdjustment.create({
+        ...input, obligationId,
+      }).toJSON());
+    });
+  },
+
   updateSettings(patch) {
     const result = store.commit((state) => {
       state.settings = { ...state.settings, ...patch };
@@ -521,12 +535,14 @@ function startApp(initialState) {
   const transactionSheet = createTransactionSheet(app, { dashboard, transactions });
   const plannedPaymentSheet = createPlannedPaymentSheet(app, { calendar });
   const obligationSheet = createObligationSheet(app);
+  const obligationCorrectSheet = createObligationCorrectSheet(app);
   router = createRouter({
     screens,
     overlays: {
       transaction: transactionSheet,
       plannedPayment: plannedPaymentSheet,
       obligation: obligationSheet,
+      obligationCorrect: obligationCorrectSheet,
     },
   });
 
