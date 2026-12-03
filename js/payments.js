@@ -1,6 +1,7 @@
 import { addDaysISO, formatMoney, isInRange, monthRange, todayISO } from './format.js';
 import { accountBalance, totalBalance } from './reports/balanceSheet.js';
 import { categoryName } from './reports/incomeStatement.js';
+import { projectObligationSchedule, scheduleHorizon } from './obligations.js';
 import { occurrenceKey, plannedDatesInRange, seriesStartDate } from './recurrence.js';
 
 function indexOccurrences(state) {
@@ -21,12 +22,39 @@ export function statusForDate(date, today = todayISO()) {
   return 'upcoming';
 }
 
-function buildEntry(plan, date, stored, transactionById, today) {
+/**
+ * Верх окна дат: план-проекция обязательства видна не дальше
+ * scheduleHorizon(today) — вхождения после погашения долга не рендерятся
+ * и не суммируются нигде. Обычные планы — без изменений.
+ */
+function datesTopFor(plan, to, today) {
+  if (!plan.obligationId) return to;
+  const horizon = scheduleHorizon(today);
+  return to > horizon ? horizon : to;
+}
+
+/**
+ * Цепочка проекции строится с канонического старта серии плана, каким бы
+ * ни было потребительское окно: иначе одна дата даёт разные суммы в
+ * календаре, прогнозе и «Ближайших» (remaining зависит от from).
+ */
+function projectionByDate(state, plan, top, today) {
+  const chain = projectObligationSchedule(
+    state,
+    plan.obligationId,
+    seriesStartDate(plan),
+    top,
+    today,
+  );
+  return new Map(chain.map((item) => [item.date, item]));
+}
+
+function buildEntry(plan, date, stored, transactionById, today, projection = null) {
   const transaction = stored?.status === 'paid'
     ? transactionById.get(stored.transactionId) || null
     : null;
 
-  return {
+  const entry = {
     planId: plan.id,
     plan,
     date,
@@ -35,11 +63,20 @@ function buildEntry(plan, date, stored, transactionById, today) {
     transaction,
     // Оплаченное вхождение показывает фактические данные операции.
     type: transaction?.type || plan.type,
-    amount: transaction?.amount ?? plan.amount,
+    amount: transaction?.amount ?? projection?.amount ?? plan.amount,
     accountId: transaction?.accountId || plan.accountId,
     categoryId: transaction ? transaction.categoryId : plan.categoryId,
     note: transaction ? transaction.note : plan.note,
   };
+
+  // Разбивка проекции — для строк обязательства до эпика 3 это справочные
+  // тело/проценты; у оплаченных вхождений факты живут в операции.
+  if (projection && !transaction) {
+    entry.principal = projection.principal;
+    entry.interest = projection.interest;
+  }
+
+  return entry;
 }
 
 /** Вхождения планов и сохранённые оплаты/пропуски в диапазоне дат. */
@@ -52,14 +89,28 @@ export function collectOccurrences(state, from, to, today = todayISO()) {
   const entries = new Map();
 
   for (const plan of state.plannedPayments || []) {
-    for (const date of plannedDatesInRange(plan, from, to)) {
+    const top = datesTopFor(plan, to, today);
+    if (from > top) continue;
+
+    const projections = plan.obligationId
+      ? projectionByDate(state, plan, top, today)
+      : null;
+
+    for (const date of plannedDatesInRange(plan, from, top)) {
       const key = occurrenceKey(plan.id, date);
+      const stored = storedByKey.get(key);
+      const projection = projections?.get(date) || null;
+      // Дата без элемента проекции — записи нет вовсе: plan.amount для
+      // плана с obligationId не fallback (последний платёж погашает долг).
+      if (projections && !projection && !stored) continue;
+
       entries.set(key, buildEntry(
         plan,
         date,
-        storedByKey.get(key),
+        stored,
         transactionById,
         today,
+        projection,
       ));
     }
   }
@@ -72,6 +123,15 @@ export function collectOccurrences(state, from, to, today = todayISO()) {
 
     const plan = planById.get(occurrence.planId);
     if (!plan) continue;
+
+    // Для плана-проекции правило то же: записи вне проекции нет.
+    // Пропущенное или «оплаченное» без существующей операции вхождение
+    // иначе напечатало бы фантом plan.amount; оплаченная операция
+    // показывает свои фактические данные, как и раньше.
+    const paidTransaction = occurrence.status === 'paid'
+      ? transactionById.get(occurrence.transactionId)
+      : null;
+    if (plan.obligationId && !paidTransaction) continue;
 
     entries.set(key, buildEntry(plan, occurrence.date, occurrence, transactionById, today));
   }
@@ -178,13 +238,23 @@ export function buildPaymentForecast(state, { month, today = todayISO() } = {}) 
 
   for (const plan of state.plannedPayments || []) {
     const from = seriesStartDate(plan);
-    if (from > range.to) continue;
+    const top = datesTopFor(plan, range.to, today);
+    if (from > top) continue;
 
-    for (const date of plannedDatesInRange(plan, from, range.to)) {
+    const projections = plan.obligationId
+      ? projectionByDate(state, plan, top, today)
+      : null;
+
+    for (const date of plannedDatesInRange(plan, from, top)) {
       const stored = storedByKey.get(occurrenceKey(plan.id, date));
       if (stored) continue; // оплаченные и пропущенные уже не влияют на прогноз
 
-      const entry = buildEntry(plan, date, null, transactionById, today);
+      const projection = projections?.get(date) || null;
+      // Погашенный проектный долг не оставляет договорных строк: без
+      // элемента проекции вхождение в прогноз не входит.
+      if (projections && !projection) continue;
+
+      const entry = buildEntry(plan, date, null, transactionById, today, projection);
       const delta = entry.type === 'income' ? entry.amount : -entry.amount;
       deltas.set(entry.accountId, (deltas.get(entry.accountId) || 0) + delta);
       count += 1;

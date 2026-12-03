@@ -50,7 +50,8 @@ export function occursOn(plan, date) {
   const start = parts(plan.startDate);
 
   if (plan.recurrence === 'monthly') {
-    return target.day === clampDay(target.year, target.month, start.day);
+    const anchor = plan.anchorDay ?? start.day;
+    return target.day === clampDay(target.year, target.month, anchor);
   }
 
   if (plan.recurrence === 'yearly') {
@@ -78,11 +79,12 @@ export function plannedDatesInRange(plan, from, to) {
   const dates = [];
 
   if (plan.recurrence === 'monthly') {
+    const anchor = plan.anchorDay ?? planStart.day;
     let year = start.year;
     let month = start.month;
 
     while (year < end.year || (year === end.year && month <= end.month)) {
-      const date = isoFromParts(year, month, clampDay(year, month, planStart.day));
+      const date = isoFromParts(year, month, clampDay(year, month, anchor));
       if (date >= rangeStart && date <= rangeEnd) dates.push(date);
 
       month += 1;

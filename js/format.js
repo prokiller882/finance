@@ -77,6 +77,20 @@ export function addDaysISO(iso, days) {
   return toISO(date);
 }
 
+/**
+ * Месячная арифметика по строкам YYYY-MM-DD без UTC-сдвигов: день клампится
+ * к длине целевого месяца (31 → 28/29 февраля, 29.02 → 28 в невисокосный).
+ */
+export function addMonthsISO(iso, months) {
+  const [year, month, day] = String(iso).split('-').map(Number);
+  const index = year * 12 + (month - 1) + months;
+  const targetYear = Math.floor(index / 12);
+  const targetMonth = (index % 12) + 1;
+  const lastDay = new Date(targetYear, targetMonth, 0).getDate();
+  const safeDay = Number.isInteger(day) ? Math.min(Math.max(day, 1), lastDay) : 1;
+  return `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`;
+}
+
 /** Ключ месяца в локальном времени: 'YYYY-MM'. */
 export function monthKey(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;

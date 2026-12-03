@@ -461,13 +461,15 @@ export function createSettings(app) {
           return;
         }
 
-        if (accountHasPlannedPayments(app.state, account.id)) {
-          app.toast('По счёту есть плановые платежи — удалите их или отправьте счёт в архив');
+        // Порядок как в deleteAccount: с агрегатным планом-проекцией совет
+        // «удалите плановые платежи» был бы недостижим для счёта обязательства.
+        if (accountHasObligations(app.state, account.id)) {
+          app.toast('На счёт оформлено обязательство — отправьте счёт в архив');
           return;
         }
 
-        if (accountHasObligations(app.state, account.id)) {
-          app.toast('На счёт оформлено обязательство — отправьте счёт в архив');
+        if (accountHasPlannedPayments(app.state, account.id)) {
+          app.toast('По счёту есть плановые платежи — удалите их или отправьте счёт в архив');
           return;
         }
 

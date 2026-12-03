@@ -1,5 +1,7 @@
 import { createSeedState } from './seed.js';
-import { todayISO } from './format.js';
+import { toISO, todayISO } from './format.js';
+import { projectionPlanInput, remainingAsOf } from './obligations.js';
+import { newId } from './util.js';
 import { SCHEMA_VERSION } from './schema.js';
 import { OBLIGATION_ACCOUNT_KINDS } from './accounts.js';
 import {
@@ -431,6 +433,65 @@ export function migrate(data) {
     }),
   };
 
+  // История 2.2: у неархивного обязательства ровно один план-проекция.
+  // Копии из истории 2.1 плана не имеют — достраиваем идемпотентно и
+  // сообщаем в warnings; «Данные обновлены» покажет причину. Флаг архива
+  // плана ровняется по обязательству: зеркальная пара — инвариант схемы.
+  const plansByObligation = new Map();
+  for (const plan of state.plannedPayments) {
+    if (typeof plan.obligationId === 'string' && plan.obligationId) {
+      const list = plansByObligation.get(plan.obligationId) || [];
+      list.push(plan);
+      plansByObligation.set(plan.obligationId, list);
+    }
+  }
+
+  state.obligations.forEach((obligation, index) => {
+    // Без валидного id план не строим: запись и так отклонит validateState,
+    // а план с пустой ссылкой только замусорил бы состояние.
+    if (!isNonEmptyString(obligation.id)) return;
+
+    const linked = plansByObligation.get(obligation.id) || [];
+
+    if (!obligation.archived && linked.length === 0) {
+      const created = new Date(obligation.createdAt ?? '');
+      const createdDate = Number.isNaN(created.getTime()) ? todayISO() : toISO(created);
+      let plan;
+      try {
+        // План строится через модель, как агрегатная команда: нормализация
+        // и валидация PlannedPayment общие, литерал в обход конвенции AGENTS.
+        plan = PlannedPayment.create(
+          projectionPlanInput(obligation, createdDate),
+          { id: newId(), now: obligation.createdAt || now },
+        ).toJSON();
+      } catch {
+        // Невосстановимые данные обязательства: план не создаём (запись и
+        // так отклонит validateState), но и миграцию не роняем — warning.
+        warnings.push({
+          path: `obligations[${index}]`,
+          message: 'Не удалось создать план-проекцию: данные обязательства невалидны.',
+        });
+        return;
+      }
+      state.plannedPayments.push(plan);
+      linked.push(plan);
+      warnings.push({
+        path: `obligations[${index}]`,
+        message: 'У обязательства не было плана-проекции — ежемесячный график создан автоматически.',
+      });
+    }
+
+    for (const plan of linked) {
+      if (plan.archived !== obligation.archived) {
+        plan.archived = obligation.archived === true;
+        warnings.push({
+          path: `plannedPayments[${state.plannedPayments.indexOf(plan)}].archived`,
+          message: 'Флаг архива плана-проекции не совпадает с обязательством — выровнен по обязательству.',
+        });
+      }
+    }
+  });
+
   return { state, warnings };
 }
 
@@ -634,6 +695,7 @@ export function validateState(state) {
 
   const planIds = new Set();
   const planById = new Map();
+  const planLinks = [];
   if (!Array.isArray(state.plannedPayments)) {
     addError('plannedPayments', 'Раздел плановых платежей должен быть массивом.');
   } else {
@@ -660,6 +722,10 @@ export function validateState(state) {
         } else if (category.kind !== plan.type) {
           addError(`${path}.categoryId`, 'Тип категории не совпадает с типом платежа.');
         }
+      }
+
+      if (plan.obligationId !== null) {
+        planLinks.push({ path, obligationId: plan.obligationId, archived: plan.archived });
       }
     });
   }
@@ -713,6 +779,7 @@ export function validateState(state) {
   }
 
   const obligationIds = new Set();
+  const parsedObligations = [];
   if (!Array.isArray(state.obligations)) {
     addError('obligations', 'Раздел обязательств должен быть массивом.');
   } else {
@@ -727,6 +794,8 @@ export function validateState(state) {
         obligationIds.add(obligation.id);
       }
 
+      parsedObligations.push({ path, value: obligation });
+
       const account = accountById.get(obligation.accountId);
       if (!account) {
         addError(`${path}.accountId`, 'Счёт обязательства не найден.');
@@ -736,9 +805,42 @@ export function validateState(state) {
           'Обязательство может ссылаться только на счёт наличных, карты или банка.',
         );
       }
-      // Инвариант «ровно один план» здесь не проверяем: план-проекция
-      // появится только в истории 2.2.
     });
+  }
+
+  // Инварианты плана-проекции (история 2.2): ссылка плана на существующее
+  // обязательство, равенство флагов архива и «ровно один активный план» у
+  // неархивного обязательства с долгом. Долг на today до эпика 3 не
+  // двигается — привязка к часам безвредна и пересматривается в эпике 3.
+  for (const link of planLinks) {
+    if (!obligationIds.has(link.obligationId)) {
+      addError(`${link.path}.obligationId`, 'Обязательство платежа не найдено.');
+    }
+  }
+
+  const projectionToday = todayISO();
+  for (const { path, value: obligation } of parsedObligations) {
+    const linked = planLinks.filter((link) => link.obligationId === obligation.id);
+    for (const link of linked) {
+      if (link.archived !== obligation.archived) {
+        addError(`${link.path}.archived`, 'Флаг архива плана-проекции должен совпадать с обязательством.');
+      }
+    }
+
+    if (obligation.archived) continue;
+
+    const remaining = remainingAsOf(state, obligation.id, projectionToday);
+    if (remaining === null) continue;
+
+    const activePlans = linked.filter((link) => !link.archived).length;
+    if (remaining > 0 && activePlans !== 1) {
+      addError(
+        path,
+        activePlans === 0
+          ? 'У обязательства с долгом нет плана-проекции.'
+          : 'У обязательства с долгом должен быть ровно один план-проекция.',
+      );
+    }
   }
 
   if (!Array.isArray(state.obligationAdjustments)) {

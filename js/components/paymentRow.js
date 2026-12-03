@@ -15,6 +15,9 @@ export function createPaymentRow(state, occurrence, { showDate = false } = {}) {
   const amount = paymentAmount(occurrence, state.settings.currency);
   const isPaid = occurrence.status === 'paid';
   const isSkipped = occurrence.status === 'skipped';
+  // Вхождения плана-проекции справочные до эпика 3: оплаты, пропуски,
+  // возвраты, удаление и правка плана скрыты (решение checkpoint 2-2).
+  const isObligation = Boolean(occurrence.plan?.obligationId);
   const parts = [];
 
   if (showDate) parts.push(formatDateShort(occurrence.date));
@@ -28,7 +31,7 @@ export function createPaymentRow(state, occurrence, { showDate = false } = {}) {
 
   const actions = [];
 
-  if (!isPaid && !isSkipped) {
+  if (!isObligation && !isPaid && !isSkipped) {
     actions.push(el('button', {
       class: 'btn btn--tiny btn--primary payment-row__pay',
       type: 'button',
@@ -51,7 +54,7 @@ export function createPaymentRow(state, occurrence, { showDate = false } = {}) {
     }));
   }
 
-  if (isSkipped) {
+  if (!isObligation && isSkipped) {
     actions.push(el('button', {
       class: 'btn btn--tiny',
       type: 'button',
@@ -64,13 +67,15 @@ export function createPaymentRow(state, occurrence, { showDate = false } = {}) {
     }));
   }
 
-  actions.push(el('a', {
-    class: 'icon-btn',
-    href: `#/calendar/edit/${encodeURIComponent(occurrence.planId)}`,
-    attrs: { 'aria-label': 'Редактировать платёж' },
-  }, [
-    icon(['M4 20h4l10-10-4-4L4 16v4Z', 'M13.5 6.5l4 4']),
-  ]));
+  if (!isObligation) {
+    actions.push(el('a', {
+      class: 'icon-btn',
+      href: `#/calendar/edit/${encodeURIComponent(occurrence.planId)}`,
+      attrs: { 'aria-label': 'Редактировать платёж' },
+    }, [
+      icon(['M4 20h4l10-10-4-4L4 16v4Z', 'M13.5 6.5l4 4']),
+    ]));
+  }
 
   if (isPaid && occurrence.transactionId) {
     actions.push(el('a', {
@@ -82,17 +87,19 @@ export function createPaymentRow(state, occurrence, { showDate = false } = {}) {
     ]));
   }
 
-  actions.push(el('button', {
-    class: 'icon-btn',
-    type: 'button',
-    dataset: {
-      action: 'delete-payment',
-      planId: occurrence.planId,
-    },
-    attrs: { 'aria-label': 'Удалить платёж' },
-  }, [
-    icon(['M5 7h14', 'M9 7V4h6v3', 'M7 7l1 13h8l1-13', 'M10 11v6', 'M14 11v6']),
-  ]));
+  if (!isObligation) {
+    actions.push(el('button', {
+      class: 'icon-btn',
+      type: 'button',
+      dataset: {
+        action: 'delete-payment',
+        planId: occurrence.planId,
+      },
+      attrs: { 'aria-label': 'Удалить платёж' },
+    }, [
+      icon(['M5 7h14', 'M9 7V4h6v3', 'M7 7l1 13h8l1-13', 'M10 11v6', 'M14 11v6']),
+    ]));
+  }
 
   return el('li', { class: `row payment-row${isSkipped ? ' row--muted' : ''}` }, [
     el('div', { class: 'row__main payment-row__main' }, [

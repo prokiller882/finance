@@ -9,9 +9,11 @@ import {
   PlannedPayment,
   Transaction,
   ValidationError,
+  anchorDayFor,
 } from './models/index.js';
-import { todayISO } from './format.js';
+import { todayISO, toISO } from './format.js';
 import { occursOn } from './recurrence.js';
+import { projectionPlanInput } from './obligations.js';
 import { newId } from './util.js';
 import { accountBalance } from './reports/balanceSheet.js';
 import {
@@ -58,6 +60,22 @@ function applyTheme(theme) {
     // Цвет берём из токена темы, чтобы не дублировать hex в JS.
     const bg = getComputedStyle(document.documentElement).getPropertyValue('--color-bg').trim();
     if (bg) meta.setAttribute('content', bg);
+  }
+}
+
+/**
+ * План-проекция обязательства правят только команды обязательств (2.3–2.5)
+ * и migrate(). Generic-команды отказывают ValidationError внутри commit:
+ * наружу — { ok: false, reason: 'invalid' }, состояние и rev целы
+ * (паттерн отказа deleteCategory из истории 1.4).
+ */
+function assertOrdinaryPlan(plan) {
+  if (plan.obligationId) {
+    throw new ValidationError(
+      'plannedPayment',
+      'obligationId',
+      'График обязательства нельзя изменить этой командой.',
+    );
   }
 }
 
@@ -126,15 +144,22 @@ const actions = {
       if (index < 0) throw new Error('Платёж не найден.');
 
       const current = state.plannedPayments[index];
-      const next = PlannedPayment.create(
-        {
-          ...current,
-          ...input,
-          createdAt: current.createdAt,
-          updatedAt: undefined,
-        },
-        { id: current.id },
-      ).toJSON();
+      assertOrdinaryPlan(current);
+
+      const merged = {
+        ...current,
+        ...input,
+        createdAt: current.createdAt,
+        updatedAt: undefined,
+      };
+      // Якорь пользовательского плана всегда выводится из даты: правка
+      // startDate двигает серию, как до истории 2.2. Лист якорь не шлёт,
+      // а слияние {...current, ...input} оставило бы старый якорь побеждать.
+      if (input.startDate !== undefined) {
+        merged.anchorDay = anchorDayFor(input.startDate);
+      }
+
+      const next = PlannedPayment.create(merged, { id: current.id }).toJSON();
 
       state.plannedPayments[index] = { ...current, ...next };
 
@@ -150,7 +175,10 @@ const actions = {
 
   deletePlannedPayment(id) {
     return store.commit((state) => {
-      state.plannedPayments = state.plannedPayments.filter((plan) => plan.id !== id);
+      const plan = state.plannedPayments.find((item) => item.id === id);
+      if (plan) assertOrdinaryPlan(plan);
+
+      state.plannedPayments = state.plannedPayments.filter((item) => item.id !== id);
       state.paymentOccurrences = state.paymentOccurrences.filter(
         (occurrence) => occurrence.planId !== id,
       );
@@ -161,6 +189,7 @@ const actions = {
     return store.commit((state) => {
       const plan = state.plannedPayments.find((item) => item.id === planId);
       if (!plan) throw new Error('Платёж не найден.');
+      assertOrdinaryPlan(plan);
 
       const existing = state.paymentOccurrences.find(
         (occurrence) => occurrence.planId === planId && occurrence.date === date,
@@ -197,6 +226,7 @@ const actions = {
     return store.commit((state) => {
       const plan = state.plannedPayments.find((item) => item.id === planId);
       if (!plan) throw new Error('Платёж не найден.');
+      assertOrdinaryPlan(plan);
 
       const existing = state.paymentOccurrences.find(
         (occurrence) => occurrence.planId === planId && occurrence.date === date,
@@ -215,6 +245,9 @@ const actions = {
 
   restorePlannedPayment(planId, date) {
     return store.commit((state) => {
+      const plan = state.plannedPayments.find((item) => item.id === planId);
+      if (plan) assertOrdinaryPlan(plan);
+
       const existing = state.paymentOccurrences.find(
         (occurrence) => occurrence.planId === planId && occurrence.date === date,
       );
@@ -227,13 +260,22 @@ const actions = {
     });
   },
 
-  // Обязательство 2.1 — справочная запись: один commit, деньги не двигаются.
-  // План-проекция и график появятся в истории 2.2.
+  // Агрегатная команда 2.2: обязательство и его план-проекция — один commit,
+  // деньги не двигаются (оплаты — эпик 3). Форма плана — строго по frozen-
+  // границам; startDate — первый день платежа не раньше даты создания,
+  // месяц создания — локальный (toISO), UTC сдвинул бы границу на стыке.
   createObligation(input) {
     const obligation = Obligation.create(input).toJSON();
+    const created = new Date(obligation.createdAt);
+    const createdDate = Number.isNaN(created.getTime()) ? todayISO() : toISO(created);
+    const plan = PlannedPayment.create(
+      projectionPlanInput(obligation, createdDate),
+      { id: newId(), now: obligation.createdAt },
+    ).toJSON();
 
     return store.commit((state) => {
       state.obligations.push(obligation);
+      state.plannedPayments.push(plan);
     });
   },
 
@@ -281,11 +323,14 @@ const actions = {
       if (accountHasOperations(state, id)) {
         throw new Error('По счёту есть операции — отправьте его в архив');
       }
-      if (accountHasPlannedPayments(state, id)) {
-        throw new Error('По счёту есть плановые платежи — удалите их или отправьте счёт в архив');
-      }
+      // Агрегат 2.2: у обязательства всегда есть план-проекция на этом счёте.
+      // Без порядка «обязательство раньше плана» пользователь видел бы
+      // недостижимый совет «удалите плановые платежи».
       if (accountHasObligations(state, id)) {
         throw new Error('На счёт оформлено обязательство — отправьте счёт в архив');
+      }
+      if (accountHasPlannedPayments(state, id)) {
+        throw new Error('По счёту есть плановые платежи — удалите их или отправьте счёт в архив');
       }
 
       if (!allowNonZero && accountBalance(state, id) !== 0) {
