@@ -14,6 +14,7 @@ export function createObligationCorrectSheet(app) {
     date: $('#obligation-correct-date', dialog),
     note: $('#obligation-correct-note', dialog),
     history: $('#obligation-correct-history', dialog),
+    preview: $('#obligation-correct-preview', dialog),
     error: $('#obligation-correct-error', dialog),
     close: $('#obligation-correct-close', dialog),
   };
@@ -30,7 +31,9 @@ export function createObligationCorrectSheet(app) {
     refs.history.replaceChildren();
     const list = (app.state.obligationAdjustments || [])
       .filter((item) => item.obligationId === obligationId)
-      .sort((a, b) => a.date.localeCompare(b.date));
+      .sort((a, b) => a.date.localeCompare(b.date)
+        || String(a.createdAt).localeCompare(String(b.createdAt))
+        || String(a.id).localeCompare(String(b.id)));
     if (!list.length) {
       refs.history.append(el('p', { class: 'empty', text: 'Корректировок пока нет.' }));
       return;
@@ -61,16 +64,22 @@ export function createObligationCorrectSheet(app) {
     refs.form.reset();
     refs.date.value = todayISO();
     setDirection('decrease');
+    render();
+  }
+
+  function render() {
     confirmed = false;
     showError('');
+    refs.preview.textContent = '';
+    refs.preview.hidden = true;
     renderHistory();
   }
 
   function open({ obligationId: id } = {}) {
     lastTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const obligation = (app.state.obligations || []).find((item) => item.id === id);
-    if (!obligation) {
-      app.toast('Обязательство не найдено');
+    if (!obligation || obligation.archived === true) {
+      app.toast(obligation?.archived ? 'Архивное обязательство нельзя корректировать' : 'Обязательство не найдено');
       return false;
     }
     obligationId = id;
@@ -109,7 +118,8 @@ export function createObligationCorrectSheet(app) {
     const after = before + delta;
     if (!confirmed) {
       confirmed = true;
-      showError(`Остаток: ${formatMoney(before, app.state.settings.currency)} → ${formatMoney(after, app.state.settings.currency)}. Нажмите «Сохранить» ещё раз для подтверждения.`);
+      refs.preview.textContent = `Остаток на ${formatDateShort(date)}: ${formatMoney(before, app.state.settings.currency)} → ${formatMoney(after, app.state.settings.currency)}. Нажмите «Сохранить» ещё раз для подтверждения.`;
+      refs.preview.hidden = false;
       return;
     }
     let result;
@@ -129,10 +139,21 @@ export function createObligationCorrectSheet(app) {
 
   refs.direction.addEventListener('click', (event) => {
     const button = event.target.closest('[data-direction]');
-    if (button) { setDirection(button.dataset.direction); confirmed = false; showError(''); }
+    if (button) {
+      setDirection(button.dataset.direction);
+      confirmed = false;
+      refs.preview.textContent = '';
+      refs.preview.hidden = true;
+      showError('');
+    }
   });
   for (const node of [refs.amount, refs.date, refs.note]) {
-    node.addEventListener('input', () => { confirmed = false; showError(''); });
+    node.addEventListener('input', () => {
+      confirmed = false;
+      refs.preview.textContent = '';
+      refs.preview.hidden = true;
+      showError('');
+    });
   }
   refs.form.addEventListener('submit', submit);
   refs.close.addEventListener('click', () => app.back());
@@ -141,11 +162,26 @@ export function createObligationCorrectSheet(app) {
   dialog.addEventListener('close', () => {
     document.body.classList.remove('is-sheet-open');
     const trigger = lastTrigger;
+    const closedObligationId = obligationId;
     lastTrigger = null;
+    obligationId = null;
     setTimeout(() => {
-      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+      if (trigger?.isConnected) {
+        trigger.focus({ preventScroll: true });
+        return;
+      }
+      if (closedObligationId) {
+        const href = `#/obligation/correct/${encodeURIComponent(closedObligationId)}`;
+        const link = Array.from(document.querySelectorAll('a[href^="#/obligation/correct/"]'))
+          .find((item) => item.getAttribute('href') === href && !item.closest('[hidden]'));
+        if (link) {
+          link.focus({ preventScroll: true });
+          return;
+        }
+      }
+      document.getElementById('screen-title')?.focus({ preventScroll: true });
     }, 0);
   });
 
-  return { open, close, render: renderHistory, isOpen: () => dialog.open };
+  return { open, close, render, isOpen: () => dialog.open };
 }

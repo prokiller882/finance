@@ -351,7 +351,7 @@ const actions = {
       const refusal = obligationAdjustmentRefusal(state, obligationId, input);
       if (refusal) throw new ValidationError('obligationAdjustment', refusal.reason, refusal.message);
       state.obligationAdjustments.push(ObligationAdjustment.create({
-        ...input, obligationId,
+        ...input, note: input.note ?? '', obligationId,
       }).toJSON());
     });
   },
@@ -496,6 +496,10 @@ const actions = {
   },
 };
 
+// Внешний UI-поверхности нет: экспорт нужен только внешнему тестовому харнессу,
+// чтобы проверить guard внутри команды (matrix AC4), минуя pre-check листа.
+export { actions };
+
 const app = {
   get state() {
     return store.getState();
@@ -542,7 +546,7 @@ function startApp(initialState) {
       transaction: transactionSheet,
       plannedPayment: plannedPaymentSheet,
       obligation: obligationSheet,
-      obligationCorrect: obligationCorrectSheet,
+        obligationCorrect: obligationCorrectSheet,
     },
   });
 

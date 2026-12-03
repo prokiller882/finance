@@ -881,6 +881,7 @@ export function validateState(state) {
         { delta: parsed.delta, date: parsed.date },
         todayISO(),
       );
+      if (refusal?.reason === 'archived') addError(path, refusal.message);
       if (refusal?.reason === 'beforePayment') addError(`${path}.date`, refusal.message);
       if (refusal?.reason === 'negative') addError(`${path}.delta`, refusal.message);
     });

@@ -96,7 +96,7 @@ export function createDashboard(app) {
           }, [
             icon(['M4 20h4l10-10-4-4L4 16v4Z', 'M13.5 6.5l4 4']),
           ]),
-          el('a', {
+          obligation.archived ? null : el('a', {
             class: 'icon-btn',
             href: `#/obligation/correct/${encodeURIComponent(obligation.id)}`,
             attrs: { 'aria-label': `Корректировать остаток «${obligation.name}»` },

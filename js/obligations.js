@@ -6,7 +6,9 @@
  * История 2.3 добавила сюда же чистые guard'ы правки условий: тот же
  * helper читают лист (объяснение до submit) и команда updateObligation.
  */
-import { addDaysISO, addMonthsISO, monthRange, toISO, todayISO } from './format.js';
+import {
+  addDaysISO, addMonthsISO, formatDateShort, monthRange, toISO, todayISO,
+} from './format.js';
 import { plannedDatesInRange, seriesStartDate } from './recurrence.js';
 import { SYSTEM_INTEREST_CATEGORY_ID } from './models/category.js';
 
@@ -131,6 +133,9 @@ export function rawRemainingAsOf(state, obligationId, asOf) {
 export function obligationAdjustmentRefusal(state, obligationId, input = {}, today = todayISO()) {
   const obligation = (state.obligations || []).find((item) => item.id === obligationId);
   if (!obligation) return { reason: 'missing', message: 'Обязательство не найдено.' };
+  if (obligation.archived === true) {
+    return { reason: 'archived', message: 'Архивное обязательство нельзя корректировать.' };
+  }
   const { delta, date } = input;
   if (!Number.isSafeInteger(delta) || delta === 0) {
     return { reason: 'delta', message: 'Введите ненулевую сумму корректировки.' };
@@ -144,7 +149,10 @@ export function obligationAdjustmentRefusal(state, obligationId, input = {}, tod
     .map((transaction) => transaction.date).filter(Boolean).sort();
   const lastPayment = paymentDates.at(-1);
   if (lastPayment && date < lastPayment) {
-    return { reason: 'beforePayment', message: `Дата корректировки не может быть раньше последней оплаты (${lastPayment}).` };
+    return {
+      reason: 'beforePayment',
+      message: `Дата корректировки не может быть раньше последней оплаты (${formatDateShort(lastPayment)}).`,
+    };
   }
   const dates = new Set([today, ...paymentDates, date]);
   for (const adjustment of state.obligationAdjustments || []) {
@@ -156,7 +164,10 @@ export function obligationAdjustmentRefusal(state, obligationId, input = {}, tod
   };
   for (const checkDate of dates) {
     if (rawRemainingAsOf(withNext, obligationId, checkDate) < 0) {
-      return { reason: 'negative', message: `Корректировка уводит остаток в минус на дату ${checkDate}.` };
+      return {
+        reason: 'negative',
+        message: `Корректировка уводит остаток в минус на дату ${formatDateShort(checkDate)}.`,
+      };
     }
   }
   return null;
@@ -184,13 +195,15 @@ function fallbackDatePlan(obligation) {
 }
 
 /**
- * Ежемесячная проекция графика обязательства (чистая, без DOM): идёт по
+ * Ежемесячная проекция обязательства (чистая, без DOM): идёт по
  * датам плана-проекции и проектируемому долгу, а не по сырому plan.amount.
- * Старт — remainingAsOf(state, id, from); на каждой дате
- * interest = monthlyInterest(остаток), amount = min(contractPayment,
- * остаток + interest), principal = amount − interest; стоп, когда
- * проектируемый долг ≤ 0. Горизонт — scheduleHorizon(today); раньше
- * месяца создания серии вхождений нет (seriesStartDate плана).
+ * Старт — remainingAsOf(state, id, from); на каждой дате в цепочку
+ * применяются корректировки, дата которых предшествует вхождению или совпадает
+ * с ним. Затем interest = monthlyInterest(остаток), amount = min(contractPayment,
+ * остаток + interest), principal = amount − interest. При остатке ≤ 0 строки
+ * нет, но более поздняя положительная корректировка может возобновить серию.
+ * Горизонт — scheduleHorizon(today); раньше месяца создания серии вхождений нет
+ * (seriesStartDate плана).
  * Потребители зовут с from = старт серии и фильтруют элементы в своё
  * окно — одна дата обязана давать одну сумму везде.
  * @returns {Array<{date: string, amount: number, principal: number, interest: number}>}
@@ -208,17 +221,25 @@ export function projectObligationSchedule(state, obligationId, from, to, today =
   if (!dates.length) return [];
 
   let remaining = remainingAsOf(state, obligationId, from);
-  if (!(remaining > 0)) return [];
+  const adjustments = (state.obligationAdjustments || [])
+    .filter((adjustment) => adjustment.obligationId === obligationId
+      && adjustment.date > from && adjustment.date <= top)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  let adjustmentIndex = 0;
 
   const contractPayment = safeMinor(obligation.contractPayment);
   const entries = [];
   for (const date of dates) {
+    while (adjustmentIndex < adjustments.length && adjustments[adjustmentIndex].date <= date) {
+      remaining += adjustments[adjustmentIndex].delta;
+      adjustmentIndex += 1;
+    }
+    if (!(remaining > 0)) continue;
     const interest = monthlyInterest(remaining, obligation.annualRateBp);
     const amount = Math.min(contractPayment, remaining + interest);
     const principal = amount - interest;
     entries.push({ date, amount, principal, interest });
     remaining -= principal;
-    if (remaining <= 0) break;
   }
   return entries;
 }

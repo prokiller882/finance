@@ -573,16 +573,18 @@
           <button class="segmented__btn" type="button" data-direction="increase" aria-pressed="false">Увеличить</button>
         </div>
         <label class="field"><span class="field__label">Сумма</span>
-          <input id="obligation-correct-amount" type="text" inputmode="decimal" placeholder="0,00" required>
+          <input id="obligation-correct-amount" name="amount" type="text" inputmode="decimal"
+                 autocomplete="off" enterkeyhint="done" placeholder="0,00" required>
         </label>
         <label class="field"><span class="field__label">Дата</span>
-          <input id="obligation-correct-date" type="date" required>
+          <input id="obligation-correct-date" name="date" type="date" autocomplete="off" enterkeyhint="done" required>
         </label>
         <label class="field"><span class="field__label">Пояснение</span>
-          <input id="obligation-correct-note" type="text" autocomplete="off">
+          <input id="obligation-correct-note" name="note" type="text" autocomplete="off" enterkeyhint="done">
         </label>
+        <p class="hint" id="obligation-correct-preview" role="status" aria-live="polite" hidden></p>
         <h3 class="section-title">История корректировок</h3>
-        <div id="obligation-correct-history"></div>
+        <div class="list list--compact" id="obligation-correct-history"></div>
       </div>
       <footer class="sheet__foot">
         <p class="form__error" id="obligation-correct-error" role="alert" hidden></p>

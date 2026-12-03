@@ -429,6 +429,13 @@ body.is-sheet-open #app { overflow: hidden; }
 
 .list--compact .row { padding: var(--space-2) 0; }
 
+.section-title {
+  margin: var(--space-4) 0 var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
 .empty {
   padding: var(--space-4) var(--space-3);
   border: 1px dashed var(--color-border);
