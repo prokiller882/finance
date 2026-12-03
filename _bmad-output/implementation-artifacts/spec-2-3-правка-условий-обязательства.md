@@ -2,7 +2,7 @@
 title: '2.3 Правка условий обязательства'
 type: 'feature'
 created: '2026-12-03'
-status: 'in-review'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '42ebdc68b1da7ba47ca2fa8d12515744f51643be'
 review_loop_iteration: 0
