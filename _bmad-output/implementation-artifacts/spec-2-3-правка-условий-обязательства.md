@@ -2,8 +2,9 @@
 title: '2.3 Правка условий обязательства'
 type: 'feature'
 created: '2026-12-03'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
+baseline_commit: '42ebdc68b1da7ba47ca2fa8d12515744f51643be'
 review_loop_iteration: 0
 context:
   - '{project-root}/AGENTS.md'
@@ -67,14 +68,14 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `js/obligations.js` — чистые helper'ы guard'ов правки (производный статус) и предупреждения «платёж против процентов на текущий остаток» на базе `monthlyInterest`/`projectObligationSchedule`/`paymentOccurrences`
-- [ ] `js/app.js` — агрегат `updateObligation`: слияние обязательства, in-place синхрон плана (`amount`, `anchorDay`, `accountId`, `note`, `startDate` при смене дня), guard'ы внутри commit; `id`/`createdAt` плана целы
-- [ ] `js/components/obligationSheet.js` (+ разметка `index.html` при необходимости) — edit-режим: заполнение, только правые поля, отказные объяснения inline, ветка команды, фокус-возврат
-- [ ] `js/router.js` — overlay-маршрут `#/obligation/edit/{id}`, контекст с `obligationId`, заголовок
-- [ ] `js/screens/dashboard.js` — ссылка «Править» в строке блока
-- [ ] `sw.js` — `CACHE` v11
-- [ ] `AGENTS.md`, `docs/qa-checklist.md`, `ROADMAP.md` — поведение правки в контексте и чек-листе
-- [ ] `~/finance-tests` — блоки matrix-по-строкам в `logic.mjs`/`dom.mjs`/`nav.mjs`
+- [x] `js/obligations.js` — чистые helper'ы guard'ов правки (производный статус) и предупреждения «платёж против процентов на текущий остаток» на базе `monthlyInterest`/`projectObligationSchedule`/`paymentOccurrences`
+- [x] `js/app.js` — агрегат `updateObligation`: слияние обязательства, in-place синхрон плана (`amount`, `anchorDay`, `accountId`, `note`, `startDate` при смене дня), guard'ы внутри commit; `id`/`createdAt` плана целы
+- [x] `js/components/obligationSheet.js` (+ разметка `index.html` при необходимости) — edit-режим: заполнение, только правые поля, отказные объяснения inline, ветка команды, фокус-возврат
+- [x] `js/router.js` — overlay-маршрут `#/obligation/edit/{id}`, контекст с `obligationId`, заголовок
+- [x] `js/screens/dashboard.js` — ссылка «Править» в строке блока
+- [x] `sw.js` — `CACHE` v11
+- [x] `AGENTS.md`, `docs/qa-checklist.md`, `ROADMAP.md` — поведение правки в контексте и чек-листе
+- [x] `~/finance-tests` — блоки matrix-по-строкам в `logic.mjs`/`dom.mjs`/`nav.mjs`
 
 **Acceptance Criteria:**
 - Given обязательство без просрочки, when сохранены платёж/ставка, then будущие вхождения в календаре, прогнозе и «Ближайших» — новая проекция, оплаченные (фикстура импорта) не тронуты, состояние изменено одним `commit`.

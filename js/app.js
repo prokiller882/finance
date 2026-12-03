@@ -13,7 +13,7 @@ import {
 } from './models/index.js';
 import { todayISO, toISO } from './format.js';
 import { occursOn } from './recurrence.js';
-import { projectionPlanInput } from './obligations.js';
+import { projectionPlanInput, obligationEditRefusal, firstPaymentDate } from './obligations.js';
 import { newId } from './util.js';
 import { accountBalance } from './reports/balanceSheet.js';
 import {
@@ -276,6 +276,73 @@ const actions = {
     return store.commit((state) => {
       state.obligations.push(obligation);
       state.plannedPayments.push(plan);
+    });
+  },
+
+  // Агрегатная команда 2.3: правка условий — один commit; обязательство
+  // сливается по образцу updateTransaction (неизвестные поля и неизменяемые
+  // loanAmount/initialPrincipal/type/archived переживают правку), план-
+  // проекция синхронизируется in-place: amount/anchorDay/accountId/note,
+  // при смене дня — startDate на ближайший новый день без backfill прошлых
+  // дат. id/createdAt плана неизменяемы. Оплаченные и пропущенные вхождения
+  // не трогаем: paid живут операциями со своими данными, статусы —
+  // stored-записями; будущие суммы перечитывает проекция из state.
+  // Тот же чистый helper, что зовёт лист до submit, бросает здесь
+  // ValidationError: прямой вызов отказывает без изменения rev.
+  updateObligation(id, input) {
+    return store.commit((state) => {
+      const index = state.obligations.findIndex((item) => item.id === id);
+      if (index < 0) throw new Error('Обязательство не найдено.');
+      const current = state.obligations[index];
+
+      const refusal = obligationEditRefusal(state, id, input);
+      if (refusal) {
+        throw new ValidationError(
+          'obligation',
+          refusal.reason === 'currentMonth' ? 'paymentDay' : 'contractPayment',
+          refusal.message,
+        );
+      }
+
+      const next = Obligation.create(
+        {
+          ...current,
+          ...input,
+          // Неизменяемы в этой истории — даже при прямом вызове команды:
+          // план-проекция синхронизируется ниже по этим полям.
+          type: current.type,
+          loanAmount: current.loanAmount,
+          initialPrincipal: current.initialPrincipal,
+          archived: current.archived,
+          createdAt: current.createdAt,
+          updatedAt: undefined,
+        },
+        { id: current.id },
+      ).toJSON();
+      state.obligations[index] = { ...current, ...next };
+
+      const planIndex = state.plannedPayments.findIndex((plan) => plan.obligationId === id);
+      if (planIndex < 0) return;
+      const plan = state.plannedPayments[planIndex];
+
+      const planInput = {
+        ...plan,
+        amount: next.contractPayment,
+        anchorDay: next.paymentDay,
+        accountId: next.accountId,
+        note: next.name,
+        createdAt: plan.createdAt,
+        updatedAt: undefined,
+      };
+      // Смена дня: серия переякоривается на ближайший новый день не раньше
+      // сегодня — прошлых дат проекция не печатает. firstPaymentDate клампит
+      // день короткого месяца так же, как при создании плана.
+      if (next.paymentDay !== current.paymentDay) {
+        planInput.startDate = firstPaymentDate(next.paymentDay, todayISO()) ?? plan.startDate;
+      }
+
+      const nextPlan = PlannedPayment.create(planInput, { id: plan.id }).toJSON();
+      state.plannedPayments[planIndex] = { ...plan, ...nextPlan };
     });
   },
 

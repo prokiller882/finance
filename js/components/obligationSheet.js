@@ -1,15 +1,28 @@
 import { $, $$, fillSelect } from '../dom.js';
-import { formatMoney, parseAmount, parseRateBp } from '../format.js';
+import { formatAmountInput, formatMoney, parseAmount, parseRateBp, todayISO } from '../format.js';
 import { OBLIGATION_ACCOUNT_KINDS } from '../accounts.js';
-import { firstMonthInterest } from '../obligations.js';
+import {
+  firstMonthInterest,
+  monthInterestOnRemaining,
+  obligationEditRefusal,
+} from '../obligations.js';
 import { OBLIGATION_NAME_MAX_LENGTH } from '../models/index.js';
 import { saveFailureMessage } from '../labels.js';
 
+/** Ставка из базисных пунктов в текст поля: 1250 → «12,5», 1200 → «12». */
+function formatRateInput(bp) {
+  if (!Number.isSafeInteger(bp)) return '';
+  return (bp / 100).toFixed(2).replace(/\.?0+$/, '').replace('.', ',');
+}
+
 /**
- * Модальная форма создания обязательства. Живёт в <dialog> вне экранов;
- * #/obligation/add открывает её над обзором. Права и архива нет —
- * это истории 2.3–2.5; план-проекцию создаёт агрегатная команда
- * createObligation истории 2.2 одним commit.
+ * Модальная форма обязательства: создание (#/obligation/add) и правка
+ * условий (#/obligation/edit/{id}) на одном листе, по образцу листа
+ * планового платежа. В edit-режиме правятся name/contractPayment/
+ * annualRateBp/paymentDay/accountId; сумма кредита, остаток, тип и архив
+ * скрыты и командой не меняются. Отказ guard'а и предупреждение о росте
+ * долга печатаются в форму, форма остаётся открытой с введёнными данными.
+ * План-проекцию синхронизирует агрегатная команда updateObligation.
  */
 export function createObligationSheet(app) {
   const dialog = document.getElementById('obligation-sheet');
@@ -19,7 +32,9 @@ export function createObligationSheet(app) {
     form: $('#obligation-form', dialog),
     title: $('#obligation-sheet-title', dialog),
     name: $('#obligation-name', dialog),
+    loanField: $('#obligation-loan-field', dialog),
     loan: $('#obligation-loan', dialog),
+    principalField: $('#obligation-principal-field', dialog),
     principal: $('#obligation-principal', dialog),
     rate: $('#obligation-rate', dialog),
     payment: $('#obligation-payment', dialog),
@@ -32,16 +47,25 @@ export function createObligationSheet(app) {
   };
 
   let type = 'mortgage';
+  let mode = 'create';
+  let editing = null;
   let lastTrigger = null;
+  let returnFocusObligationId = null;
   let accountsErrorShown = false;
   // Предупреждение о росте долга не блокирует сохранение: второе нажатие
-  // «Сохранить» создаёт запись. Любая правка поля сбрасывает подтверждение.
+  // «Сохранить» подтверждает. Любая правка поля сбрасывает подтверждение.
   let debtGrowthAcknowledged = false;
 
-  /** Счёт списания — только расходный (cash | card | bank), накопления недоступны (AD-9). */
-  function spendingAccounts() {
+  /**
+   * Счёт списания — только расходный (cash | card | bank), накопления
+   * недоступны (AD-9). В edit-режиме добавляем архивный счёт, на который
+   * ссылается обязательство, иначе связь потеряется (паттерн формы операции).
+   */
+  function formAccounts() {
+    const referenced = editing ? new Set([editing.accountId]) : new Set();
     return app.state.accounts.filter(
-      (account) => !account.archived && OBLIGATION_ACCOUNT_KINDS.includes(account.kind),
+      (account) => OBLIGATION_ACCOUNT_KINDS.includes(account.kind)
+        && (!account.archived || referenced.has(account.id)),
     );
   }
 
@@ -65,15 +89,32 @@ export function createObligationSheet(app) {
     }
   }
 
+  /**
+   * В edit-режиме поля создания (сумма кредита, остаток, тип) скрыты и
+   * отключены: история 2.3 их не правит, submit берёт значения из записи.
+   */
+  function applyMode() {
+    const isEdit = mode === 'edit';
+    refs.loanField.hidden = isEdit;
+    refs.principalField.hidden = isEdit;
+    refs.typeGroup.hidden = isEdit;
+    refs.loan.disabled = isEdit;
+    refs.principal.disabled = isEdit;
+  }
+
   function render() {
-    const accounts = spendingAccounts();
+    const accounts = formAccounts();
 
     fillSelect(
       refs.account,
-      accounts.map((account) => ({ value: account.id, label: account.name })),
+      accounts.map((account) => ({
+        value: account.id,
+        label: `${account.name}${account.archived ? ' · в архиве' : ''}`,
+      })),
       { placeholder: accounts.length ? null : 'Нет счетов' },
     );
     setType(type);
+    applyMode();
 
     refs.submit.disabled = accounts.length === 0;
     if (!accounts.length) {
@@ -86,6 +127,8 @@ export function createObligationSheet(app) {
   }
 
   function resetForm() {
+    mode = 'create';
+    editing = null;
     type = 'mortgage';
     refs.form.reset();
     refs.title.textContent = 'Новое обязательство';
@@ -95,9 +138,43 @@ export function createObligationSheet(app) {
     render();
   }
 
-  function open() {
+  function fillForm(obligation) {
+    mode = 'edit';
+    editing = obligation;
+    type = obligation.type;
+
+    refs.form.reset();
+    refs.title.textContent = 'Правка условий';
+    refs.name.value = obligation.name;
+    refs.loan.value = formatAmountInput(obligation.loanAmount);
+    refs.principal.value = formatAmountInput(obligation.initialPrincipal);
+    refs.rate.value = formatRateInput(obligation.annualRateBp);
+    refs.payment.value = formatAmountInput(obligation.contractPayment);
+    refs.day.value = String(obligation.paymentDay);
+    accountsErrorShown = false;
+    debtGrowthAcknowledged = false;
+    clearError();
+
+    render();
+
+    refs.account.value = obligation.accountId;
+  }
+
+  function open({ mode: nextMode = 'create', obligationId = null } = {}) {
     lastTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    resetForm();
+    returnFocusObligationId = nextMode === 'edit' ? obligationId : null;
+
+    if (nextMode === 'edit') {
+      const obligation = (app.state.obligations || []).find((item) => item.id === obligationId);
+      if (!obligation) {
+        // Неизвестный id: overlay не открывается, роутер вернёт на обзор.
+        app.toast('Обязательство не найдено');
+        return false;
+      }
+      fillForm(obligation);
+    } else {
+      resetForm();
+    }
 
     document.body.classList.add('is-sheet-open');
     if (!dialog.open) dialog.showModal();
@@ -130,6 +207,8 @@ export function createObligationSheet(app) {
     event.preventDefault();
     clearError();
 
+    const isEdit = mode === 'edit';
+
     const name = refs.name.value.trim();
     if (!name || name.length > OBLIGATION_NAME_MAX_LENGTH) {
       showError(`Название должно быть от 1 до ${OBLIGATION_NAME_MAX_LENGTH} символов.`);
@@ -137,23 +216,28 @@ export function createObligationSheet(app) {
       return;
     }
 
-    const loanAmount = parseAmount(refs.loan.value);
-    if (!loanAmount) {
-      showError('Введите сумму кредита больше нуля, например 2 500 000.');
-      refs.loan.focus();
-      return;
-    }
+    // В edit-режиме сумма кредита и остаток не правятся — берутся из записи.
+    let loanAmount = editing ? editing.loanAmount : null;
+    let initialPrincipal = editing ? editing.initialPrincipal : null;
+    if (!isEdit) {
+      loanAmount = parseAmount(refs.loan.value);
+      if (!loanAmount) {
+        showError('Введите сумму кредита больше нуля, например 2 500 000.');
+        refs.loan.focus();
+        return;
+      }
 
-    const initialPrincipal = parseAmount(refs.principal.value);
-    if (!initialPrincipal) {
-      showError('Введите остаток основного долга больше нуля.');
-      refs.principal.focus();
-      return;
-    }
-    if (initialPrincipal > loanAmount) {
-      showError('Остаток основного долга не может быть больше суммы кредита.');
-      refs.principal.focus();
-      return;
+      initialPrincipal = parseAmount(refs.principal.value);
+      if (!initialPrincipal) {
+        showError('Введите остаток основного долга больше нуля.');
+        refs.principal.focus();
+        return;
+      }
+      if (initialPrincipal > loanAmount) {
+        showError('Остаток основного долга не может быть больше суммы кредита.');
+        refs.principal.focus();
+        return;
+      }
     }
 
     const annualRateBp = parseRateBp(refs.rate.value);
@@ -183,15 +267,44 @@ export function createObligationSheet(app) {
       return;
     }
 
-    // FR-15: платёж меньше процентов за первый месяц — долг будет расти.
-    // Предупреждаем до сохранения, но не блокируем: повторное нажатие создаёт.
+    if (isEdit) {
+      // Отказ — до команды: commit наружу даёт только generic-причину, лист
+      // показывает конкретное объяснение в форму. Тот же helper держит отказ
+      // в updateObligation для прямого вызова. Форма открыта, введённое цело.
+      const refusal = obligationEditRefusal(app.state, editing.id, {
+        contractPayment,
+        annualRateBp,
+        paymentDay,
+        accountId,
+      });
+      if (refusal) {
+        showError(refusal.message);
+        (refusal.reason === 'currentMonth' ? refs.day : refs.payment).focus({ preventScroll: true });
+        return;
+      }
+    }
+
+    // FR-15: платёж меньше процентов за месяц — долг будет расти.
+    // При создании смотрим первый месяц от initialPrincipal, при правке —
+    // проценты на текущий остаток и новую ставку, и только когда платёж или
+    // ставка действительно меняются (решение OQ-2026-12-03/A1).
+    // Предупреждаем до сохранения, но не блокируем: повторное «Сохранить»
+    // подтверждает.
     if (!debtGrowthAcknowledged) {
-      const interest = firstMonthInterest({ initialPrincipal, annualRateBp });
-      if (contractPayment < interest) {
+      let monthInterest = 0;
+      if (!isEdit) {
+        monthInterest = firstMonthInterest({ initialPrincipal, annualRateBp });
+      } else if (contractPayment !== editing.contractPayment || annualRateBp !== editing.annualRateBp) {
+        monthInterest = monthInterestOnRemaining(app.state, editing.id, annualRateBp, todayISO());
+      }
+      if (contractPayment < monthInterest) {
         debtGrowthAcknowledged = true;
         showError(
-          `Проценты за первый месяц — ${formatMoney(interest, app.state.settings.currency)}, `
-          + 'больше платежа: долг будет расти. Нажмите «Сохранить» ещё раз, если это верно.',
+          isEdit
+            ? `Проценты за месяц на текущий остаток — ${formatMoney(monthInterest, app.state.settings.currency)}, `
+              + 'больше платежа: долг будет расти. Нажмите «Сохранить» ещё раз, если это верно.'
+            : `Проценты за первый месяц — ${formatMoney(monthInterest, app.state.settings.currency)}, `
+              + 'больше платежа: долг будет расти. Нажмите «Сохранить» ещё раз, если это верно.',
         );
         refs.payment.focus();
         return;
@@ -200,17 +313,25 @@ export function createObligationSheet(app) {
 
     let result;
     try {
-      result = app.actions.createObligation({
-        type,
-        name,
-        loanAmount,
-        initialPrincipal,
-        annualRateBp,
-        contractPayment,
-        paymentDay,
-        accountId,
-        archived: false,
-      });
+      result = isEdit
+        ? app.actions.updateObligation(editing.id, {
+          name,
+          annualRateBp,
+          contractPayment,
+          paymentDay,
+          accountId,
+        })
+        : app.actions.createObligation({
+          type,
+          name,
+          loanAmount,
+          initialPrincipal,
+          annualRateBp,
+          contractPayment,
+          paymentDay,
+          accountId,
+          archived: false,
+        });
     } catch (error) {
       console.error('Не удалось сохранить обязательство', error);
       showError(error instanceof Error ? error.message : 'Проверьте данные обязательства.');
@@ -224,7 +345,7 @@ export function createObligationSheet(app) {
       return;
     }
 
-    app.toast('Обязательство создано');
+    app.toast(isEdit ? 'Обязательство обновлено' : 'Обязательство создано');
     app.back();
   }
 
@@ -262,9 +383,23 @@ export function createObligationSheet(app) {
     document.body.classList.remove('is-sheet-open');
 
     const trigger = lastTrigger;
+    const obligationId = returnFocusObligationId;
     lastTrigger = null;
+    returnFocusObligationId = null;
 
     const restoreFocus = () => {
+      // Правка: возврат фокуса на ссылку «Править» строки блока, если она
+      // ещё в списке (паттерн возврата на строку из листа плана).
+      if (obligationId) {
+        const href = `#/obligation/edit/${encodeURIComponent(obligationId)}`;
+        const editLink = Array.from(document.querySelectorAll('a[href^="#/obligation/edit/"]'))
+          .find((link) => link.getAttribute('href') === href && !link.closest('[hidden]'));
+        if (editLink) {
+          editLink.focus({ preventScroll: true });
+          return true;
+        }
+      }
+
       if (trigger?.isConnected && trigger !== document.body) {
         trigger.focus({ preventScroll: true });
         return true;

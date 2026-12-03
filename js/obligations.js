@@ -3,9 +3,11 @@
  * договорные величины; остаток долга — производный и никогда не пишется
  * в состояние. История 2.2 добавила проекцию графика: план-проекция
  * обязательна ровно одна, а суммы для потребителей считает эта страница.
+ * История 2.3 добавила сюда же чистые guard'ы правки условий: тот же
+ * helper читают лист (объяснение до submit) и команда updateObligation.
  */
-import { addMonthsISO, toISO, todayISO } from './format.js';
-import { plannedDatesInRange } from './recurrence.js';
+import { addDaysISO, addMonthsISO, monthRange, toISO, todayISO } from './format.js';
+import { plannedDatesInRange, seriesStartDate } from './recurrence.js';
 import { SYSTEM_INTEREST_CATEGORY_ID } from './models/category.js';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -169,4 +171,83 @@ export function projectObligationSchedule(state, obligationId, from, to, today =
     if (remaining <= 0) break;
   }
   return entries;
+}
+
+/**
+ * Проценты за месяц на текущий остаток обязательства (предупреждение
+ * правки 2.3): monthlyInterest(remainingAsOf(...)) с переданной ставкой —
+ * новой после правки — либо с договорной. Та же формула, что у листа
+ * создания и у проекции; дубликата нет.
+ * @returns {number} копейки; 0, если обязательство не найдено
+ */
+export function monthInterestOnRemaining(state, obligationId, rateBp = null, asOf = todayISO()) {
+  const obligation = (state.obligations || []).find((item) => item.id === obligationId);
+  if (!obligation) return 0;
+  const remaining = remainingAsOf(state, obligationId, asOf) ?? 0;
+  const bp = Number.isSafeInteger(rateBp) ? rateBp : safeMinor(obligation.annualRateBp);
+  return monthlyInterest(remaining, bp);
+}
+
+/**
+ * Даты серии плана-проекции до to включительно, у которых нет stored-записи
+ * paid/skipped. Основа статусов — производная: запись снимает блок, без неё
+ * дата неоплачена (js/payments.js печатает те же статусы). Даты — цепочка от
+ * канонического старта серии; оплаченные вне новой серии остаются историей
+ * в операциях и на guard не влияют.
+ */
+function unresolvedDates(state, plan, from, to) {
+  const resolved = new Set(
+    (state.paymentOccurrences || [])
+      .filter(
+        (occurrence) =>
+          occurrence.planId === plan.id
+          && (occurrence.status === 'paid' || occurrence.status === 'skipped'),
+      )
+      .map((occurrence) => occurrence.date),
+  );
+  return plannedDatesInRange(plan, from, to).filter((date) => !resolved.has(date));
+}
+
+/**
+ * Чистый guard правки условий (история 2.3). Относительно stored-обязательства
+ * смотрит только реально меняемые поля входа:
+ * - платёж/ставка/счёт под отказом при просроченном неоплаченном вхождении;
+ * - смена дня под отказом при неоплаченном вхождении в текущем месяце.
+ * До эпика 3 это означает: при наступившем сроке правится только название.
+ * Возвращает причину с готовым объяснением (его печатает лист в форму до
+ * submit; команда бросает тем же ValidationError для прямого вызова) или null.
+ * @returns {{ reason: 'overdue' | 'currentMonth', message: string } | null}
+ */
+export function obligationEditRefusal(state, obligationId, input = {}, today = todayISO()) {
+  const obligation = (state.obligations || []).find((item) => item.id === obligationId);
+  const plan = obligation ? obligationPlan(state, obligationId) : null;
+  if (!obligation || !plan) return null;
+
+  const isChanged = (field) => input[field] !== undefined && input[field] !== obligation[field];
+  const moneyChanged = isChanged('contractPayment')
+    || isChanged('annualRateBp')
+    || isChanged('accountId');
+  const dayChanged = isChanged('paymentDay');
+  if (!moneyChanged && !dayChanged) return null;
+
+  const seriesStart = seriesStartDate(plan);
+
+  if (moneyChanged && unresolvedDates(state, plan, seriesStart, addDaysISO(today, -1)).length) {
+    return {
+      reason: 'overdue',
+      message: 'Есть просроченный неоплаченный платёж — сначала оплатите его или пропустите, затем правьте условия.',
+    };
+  }
+
+  if (dayChanged) {
+    const range = monthRange(today.slice(0, 7));
+    if (unresolvedDates(state, plan, range.from, range.to).length) {
+      return {
+        reason: 'currentMonth',
+        message: 'В этом месяце есть неоплаченный платёж — сначала оплатите его или пропустите, затем меняйте день.',
+      };
+    }
+  }
+
+  return null;
 }

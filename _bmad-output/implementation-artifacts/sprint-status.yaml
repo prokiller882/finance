@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 11-23-2026 13:02
-last_updated: 12-03-2026 21:06
+last_updated: 12-03-2026 23:45
 project: test-app
 project_key: NOKEY
 tracking_system: file-system
@@ -45,7 +45,7 @@ development_status:
   epic-2: in-progress
   2-1-создание-обязательства-и-его-блок-на-обзоре: review
   2-2-ежемесячный-график-по-проекции: review
-  2-3-правка-условий-обязательства: ready-for-dev
+  2-3-правка-условий-обязательства: review
   2-4-корректировка-остатка-отдельным-действием: backlog
   2-5-архив-разархивация-и-удаление: backlog
   epic-2-retrospective: optional

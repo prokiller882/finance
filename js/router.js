@@ -6,6 +6,7 @@ const PLAN_ADD_PATH = '/calendar/add';
 const OBLIGATION_ADD_PATH = '/obligation/add';
 const EDIT_PATH_RE = /^\/edit\/([^/]+)$/;
 const PLAN_EDIT_PATH_RE = /^\/calendar\/edit\/([^/]+)$/;
+const OBLIGATION_EDIT_PATH_RE = /^\/obligation\/edit\/([^/]+)$/;
 const REPORT_KEYS = new Set(['balance', 'income', 'cashflow']);
 
 export function createRouter({ screens, overlays = {}, defaultPath = DEFAULT_PATH }) {
@@ -41,6 +42,7 @@ export function createRouter({ screens, overlays = {}, defaultPath = DEFAULT_PAT
         mode: 'create',
         transactionId: null,
         planId: null,
+        obligationId: null,
         basePath: null,
       };
     }
@@ -53,6 +55,7 @@ export function createRouter({ screens, overlays = {}, defaultPath = DEFAULT_PAT
         mode: 'edit',
         transactionId: decodeId(transactionMatch[1]),
         planId: null,
+        obligationId: null,
         basePath: null,
       };
     }
@@ -64,6 +67,7 @@ export function createRouter({ screens, overlays = {}, defaultPath = DEFAULT_PAT
         mode: 'create',
         transactionId: null,
         planId: null,
+        obligationId: null,
         basePath: CALENDAR_PATH,
       };
     }
@@ -76,6 +80,7 @@ export function createRouter({ screens, overlays = {}, defaultPath = DEFAULT_PAT
         mode: 'edit',
         transactionId: null,
         planId: decodeId(planMatch[1]),
+        obligationId: null,
         basePath: CALENDAR_PATH,
       };
     }
@@ -87,6 +92,20 @@ export function createRouter({ screens, overlays = {}, defaultPath = DEFAULT_PAT
         mode: 'create',
         transactionId: null,
         planId: null,
+        obligationId: null,
+        basePath: DEFAULT_PATH,
+      };
+    }
+
+    const obligationMatch = path.match(OBLIGATION_EDIT_PATH_RE);
+    if (obligationMatch) {
+      return {
+        name: 'obligation',
+        path,
+        mode: 'edit',
+        transactionId: null,
+        planId: null,
+        obligationId: decodeId(obligationMatch[1]),
         basePath: DEFAULT_PATH,
       };
     }
@@ -212,7 +231,7 @@ export function createRouter({ screens, overlays = {}, defaultPath = DEFAULT_PAT
 
     const isTransaction = overlay.name === 'transaction';
     const title = overlay.name === 'obligation'
-      ? 'Новое обязательство'
+      ? (overlay.mode === 'edit' ? 'Правка условий' : 'Новое обязательство')
       : isTransaction
         ? (overlay.mode === 'edit' ? 'Редактировать операцию' : 'Новая операция')
         : (overlay.mode === 'edit' ? 'Редактировать платёж' : 'Новый платёж');
@@ -236,6 +255,7 @@ export function createRouter({ screens, overlays = {}, defaultPath = DEFAULT_PAT
       mode: overlay.mode,
       transactionId: overlay.transactionId,
       planId: overlay.planId,
+      obligationId: overlay.obligationId,
     });
 
     if (!opened) {

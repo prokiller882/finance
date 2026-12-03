@@ -1,4 +1,4 @@
-import { $, el, clear } from '../dom.js';
+import { $, el, icon, clear } from '../dom.js';
 import {
   formatDateShort,
   formatMoney,
@@ -75,7 +75,8 @@ export function createDashboard(app) {
     }
 
     // Полный список без свёртки: строка — название, остаток на сегодня,
-    // договорный платёж и его день.
+    // договорный платёж и его день. Ссылка «Править» (история 2.3) ведёт
+    // на overlay #/obligation/edit/{id}; тач-цель — .icon-btn ≥ 44 px.
     for (const obligation of obligations) {
       const remaining = remainingAsOf(state, obligation.id, todayISO()) ?? 0;
       obligationsEl.append(el('li', { class: 'row' }, [
@@ -87,6 +88,15 @@ export function createDashboard(app) {
           }),
         ]),
         el('span', { class: 'row__amount', text: formatMoney(remaining, currency) }),
+        el('div', { class: 'row__actions' }, [
+          el('a', {
+            class: 'icon-btn',
+            href: `#/obligation/edit/${encodeURIComponent(obligation.id)}`,
+            attrs: { 'aria-label': 'Править обязательство' },
+          }, [
+            icon(['M4 20h4l10-10-4-4L4 16v4Z', 'M13.5 6.5l4 4']),
+          ]),
+        ]),
       ]));
     }
   }
