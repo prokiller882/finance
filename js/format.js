@@ -17,6 +17,25 @@ export function parseAmount(raw, { allowZero = false } = {}) {
   return Number.isSafeInteger(minor) && (allowZero ? minor >= 0 : minor > 0) ? minor : null;
 }
 
+/**
+ * '12,5' | '12,5 %' | '12.55' → базисные пункты годовой ставки (1250 | 1255).
+ * Точность выше 0,01 п.п. отвергается без округления: «12,555 %» → null.
+ * Вне диапазона 0–100 % — тоже null.
+ */
+export function parseRateBp(raw, { allowZero = true } = {}) {
+  const text = String(raw ?? '').trim();
+  if (!text || /[-−]/.test(text)) return null;
+
+  const normalized = text.replace(/\s+/g, '').replace(/%+$/, '').replace(',', '.');
+  if (!/^\d+(\.\d{1,2})?$/.test(normalized)) return null;
+
+  // Math.round здесь только против шума двоичной арифметики (12.56 * 100 = 1255.99…),
+  // дробь не длиннее двух знаков — точность не теряется.
+  const bp = Math.round(Number(normalized) * 100);
+  if (!Number.isSafeInteger(bp) || bp > 10000) return null;
+  return allowZero || bp > 0 ? bp : null;
+}
+
 export function formatMoney(minor, currency = 'RUB') {
   try {
     return new Intl.NumberFormat('ru-RU', {

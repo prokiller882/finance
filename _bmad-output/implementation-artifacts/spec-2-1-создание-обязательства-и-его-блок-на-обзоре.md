@@ -2,7 +2,7 @@
 title: '2.1 Создание обязательства и его блок на обзоре'
 type: 'feature'
 created: '2026-12-03'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
 baseline_commit: '215eab05e1883891eb1cbe2381c9a4b3c66d5c68'
@@ -75,16 +75,16 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `js/models/obligation.js` — create + `js/models/index.js` — экспорт — сущность по AD-17.
-- [ ] `js/obligations.js` — create — `remainingAsOf`, интерес за первый месяц.
-- [ ] `js/format.js` — add `parseRateBp` — точность 0,01 п.п. без округления.
-- [ ] `js/storage.js` — `V4_OBLIGATION_FIELDS` + `validateState` — шесть точек и инварианты полей/ссылок.
-- [ ] `js/accounts.js` + `js/app.js` — `accountHasObligations`, `createObligation`, guard `deleteAccount` — FR-4, атомарность.
-- [ ] `js/router.js` + `js/app.js` — overlay-маршрут `#/obligation/add` — basePath, откат прямого входа.
-- [ ] `index.html` + `js/components/obligationSheet.js` + `css/style.css` — форма-лист — все поля, warning роста долга, возврат фокуса.
-- [ ] `js/screens/dashboard.js` — блок обязательств — строки/пустое состояние, делегирование.
-- [ ] `sw.js` — PRECACHE/CACHE — `check-precache` проходит.
-- [ ] `AGENTS.md`, `docs/qa-checklist.md`, `ROADMAP.md` — поведение и чек-лист — AD-13.
+- [x] `js/models/obligation.js` — create + `js/models/index.js` — экспорт — сущность по AD-17.
+- [x] `js/obligations.js` — create — `remainingAsOf`, интерес за первый месяц.
+- [x] `js/format.js` — add `parseRateBp` — точность 0,01 п.п. без округления.
+- [x] `js/storage.js` — `V4_OBLIGATION_FIELDS` + `validateState` — шесть точек и инварианты полей/ссылок.
+- [x] `js/accounts.js` + `js/app.js` — `accountHasObligations`, `createObligation`, guard `deleteAccount` — FR-4, атомарность.
+- [x] `js/router.js` + `js/app.js` — overlay-маршрут `#/obligation/add` — basePath, откат прямого входа.
+- [x] `index.html` + `js/components/obligationSheet.js` + `css/style.css` — форма-лист — все поля, warning роста долга, возврат фокуса.
+- [x] `js/screens/dashboard.js` — блок обязательств — строки/пустое состояние, делегирование.
+- [x] `sw.js` — PRECACHE/CACHE — `check-precache` проходит.
+- [x] `AGENTS.md`, `docs/qa-checklist.md`, `ROADMAP.md` — поведение и чек-лист — AD-13.
 
 **Acceptance Criteria:**
 - Given форма `#/obligation/add` (overlay, `basePath: '/dashboard'`), when заполнены тип, название, сумма, остаток, ставка, платёж, день и счёт, then обязательство создано с полным набором полей и `archived: false`, фокус вернулся на кнопку.
@@ -106,3 +106,30 @@ context:
 **Manual checks (if no CLI):**
 - Прямой вход `#/obligation/add` открывает лист над обзором; закрытие — «Назад» без потери скролла.
 - Обзор 360/1024 px без горизонтального скролла; суммы в `tabular-nums`; тёмная тема — только семантические токены.
+
+## Review Triage Log
+
+| # | Находка (слой) | Место | Вердикт | Маршрут | Обоснование |
+|---|---|---|---|---|---|
+| R1 | AGENTS.md: перечень overlay не содержит `#/obligation/add` (blind-hunter) | `AGENTS.md:81` | medium | defer (D3) | Строка перечисляет четыре старых overlay; правка — agent-context файл, по правилу шага выносится. |
+| R2 | ROADMAP: «Ближайшая задача» осталась про приёмку календаря, «следующая крупная» — Бюджеты, при этом обязательства обещают 2.2–2.5 (blind-hunter) | `ROADMAP.md:28-50` | low | patch (P1) | Раздел не пересобран после 2.1 — следующая задача двусмысленна; правка прямая. |
+| R3 | Тексты отказа удаления ссылаются на удаление/архив обязательства (2.5) и расходятся (blind-hunter) | `js/app.js` guard, `js/screens/settings.js` toast | low | patch (P2) | Действительно: «удалите его [обязательство]» невозможно в 2.1 UI; два текста для одной причины отказа. |
+| R4 | QA-чеклист: «счёт с обязательством (в том числе архивным)» неверифицируем через UI (blind-hunter) | `docs/qa-checklist.md` | low | patch (P2) | Архивации обязательств нет до 2.5 — половина пункта требует ручной правки localStorage; переформулировать на существующий рычаг. |
+| R5 | `createObligation` доверяет `accountId` вызывающего (blind-hunter) | `js/app.js:230-236` | false | — | Единственный вызывающий — лист с фильтром `!archived && cash|card|bank`; та же конвенция, что у `addTransaction` (`js/app.js:65`); orphan-ссылку блокирует guard `deleteAccount`, backstop — `validateState`. Плохой исход недостижим из приложения. |
+| R6 | Миграция не лечит `initialPrincipal > loanAmount` при валидных полях (blind-hunter) | `js/storage.js` migrate | false | — | Достижимо только ручным правкой копии; откат в safe mode — честное поведение по AGENTS («провал проверки — corrupt»). |
+| R7 | Дубли источников истины: локальные сеты/`40` в storage.js; мёртвые реэкспорты `OBLIGATION_TYPES`, `OBLIGATION_RATE_BP_MAX` (blind-hunter) | `js/storage.js:33-35`, `js/models/index.js:3-7` | medium | patch (P3) | Проверено grep: реэкспорты не потребляются нигде; правка границ модели молча разъедется с миграцией/валидацией. |
+| R8 | `## Implementation Notes` пуст, прогоны матрицы не зафиксированы (blind-hunter) | спека | — | rejected | Правка редактирует спеку этой же сборки — запрещено правилом шага. |
+| R9 | Матрица не покрывает архивный счёт в селекторе, «нет счетов», пустое имя, 40 символов, `initial === loan` (blind-hunter) | спека (frozen) | — | rejected | Фикс — правка замороженной секции спеки этой сборки; поведение реализовано и частично проверено тестами. |
+| R10 | Ошибки идут в общий `#obligation-error`, а не «у поля», как в AC (blind-hunter) | `js/components/obligationSheet.js` | false | — | Code Map спеки предписывает «последовательная валидация с `form__error`» + фокус на поле — ровно канон `transactionSheet`; реализация соответствует спеке. |
+| R11 | Миграция молча «изобретает» обязательство при отсутствующих полях без warnings (blind-hunter) | `js/storage.js:202-205` | false | — | Тихие умолчания для отсутствующих полей — существующая конвенция `applyV4Fields` для всех v4-полей (warnings — только для значений не той формы); описано в AGENTS («проставляет умолчания»). |
+| R12 | `remainingAsOf` не учитывает возвраты (отрицательный `principal`); `?? 0` маскирует null (blind-hunter) | `js/obligations.js:23-38` | maybe-false | defer (D1) | В 2.1 оплат и возвратов обязательств нет — приложение такие записи не создаёт; если эпик 3 их введёт — остаток будет занижен. Settles: семантика возвратов в спеке эпика 3. |
+| R13 | Кнопку пустого состояния «Создать обязательство» никто не кликает — делегат может быть мёртвым (verification-gap) | `js/screens/dashboard.js:217-222`, `~/finance-tests/dom.mjs:777-779` | medium | patch (P4) | Подтверждено grep по харнесу: только проверка существования; лист всегда открывают присваиванием hash. Удаление слушателя оставляет все 7 suites зелёными. |
+| R14 | Не зафиксировано, что отказ удаления не доводит до confirm; каждый из двух guard'ов можно удалить незаметно (verification-gap) | `js/app.js:287-289`, `js/screens/settings.js:469-471`, `~/finance-tests/dom.mjs:877-890` | medium | patch (P5) | Подтверждено: `window.confirm = () => true` глобально, счётчик вызовов не проверяется; без pre-check тост даёт то же «обязательство» из catch — все ассерты проходят. |
+| R15 | Возврат тела (отрицательный `principal`) не поднимает долг (edge-case-hunter) | `js/obligations.js:29-38` | maybe-false | defer (D1) | Тот же корень, что R12: в 2.1 таких операций нет. |
+| R16 | Нет клампа `asOf < createdAt` обязательства (edge-case-hunter) | `js/obligations.js` | false | — | Блок считает только `todayISO()`, `createdAt` ставится при создании ≤ сегодня — рассинхрон недостижим через UI. |
+| R17 | `principal × rateBp` может превысить `MAX_SAFE_INTEGER` (edge-case-hunter) | `js/obligations.js:14` | low (rejected) | — | Порог ~9 млрд ₽ долга — нереалистично; погрешность ≤ 1 копейка на пороге предупреждения; BigInt-усложнение неоправданно. |
+| R18 | Архивное обязательство (из импорта) в блоке неотличимо от активного (edge-case-hunter) | `js/screens/dashboard.js:79-90` | maybe-false | defer (D2) | Пометка «в архиве» и фильтры — контракт 2.5 по эпику; здесь UI-архивации обязательств нет. |
+| R19 | `focus()` на скрытый триггер при закрытии листа сменой экрана (edge-case-hunter) | `js/components/obligationSheet.js:274-286` | low (rejected) | — | Побитово то же поведение `transactionSheet.js` (конвенция всех листов); вред косметический — фокус на body. |
+| R20 | Импорт с `initialPrincipal > loanAmount` роняет всё состояние вместо починки (edge-case-hunter) | `js/storage.js` migrate | false | — | То же, что R6: источник — только ручная правка; честный corrupt/safe mode. |
+| R21 | Нет ни одного расходного счёта → `accountId: null` → валидация роняет состояние (edge-case-hunter) | `js/storage.js:318-323` | false | — | Guard `deleteAccount` не даёт приложению остаться с обязательством без счёта; комментарий в migrate называет это невозстановимой записью — безопасный отказ корректен. |
+| R22 | Бэклог-пункт «Кредитные счета» исчез из ROADMAP (edge-case-hunter, deletion) | `ROADMAP.md:46-54` | low | patch (P1) | Старая строка смешивала счета и обязательства; при замене объём «счёт в минус» потерялся из плана. |

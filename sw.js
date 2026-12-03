@@ -3,7 +3,7 @@
  * добавьте его в PRECACHE и поднимите версию CACHE, иначе офлайн-режим
  * будет падать на отсутствующем модуле.
  */
-const CACHE = 'finance-shell-v8';
+const CACHE = 'finance-shell-v9';
 const INDEX_URL = new URL('index.html', self.registration.scope).href;
 const SCOPE_PATH = new URL('./', self.location).pathname;
 
@@ -17,6 +17,7 @@ const PRECACHE = [
   './icons/icon-maskable-512.png',
   './js/accounts.js',
   './js/app.js',
+  './js/components/obligationSheet.js',
   './js/components/paymentRow.js',
   './js/components/plannedPaymentSheet.js',
   './js/components/transactionRow.js',
@@ -28,10 +29,12 @@ const PRECACHE = [
   './js/models/budget.js',
   './js/models/category.js',
   './js/models/index.js',
+  './js/models/obligation.js',
   './js/models/paymentOccurrence.js',
   './js/models/plannedPayment.js',
   './js/models/transaction.js',
   './js/models/validation.js',
+  './js/obligations.js',
   './js/payments.js',
   './js/pwa.js',
   './js/recurrence.js',

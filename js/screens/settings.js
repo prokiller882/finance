@@ -2,7 +2,7 @@ import { $, el, clear, fillSelect, icon } from '../dom.js';
 import { formatAmountInput, formatMoney, parseAmount } from '../format.js';
 import { accountBalance } from '../reports/balanceSheet.js';
 import { ACCOUNT_KINDS, accountSubtitle, saveFailureMessage } from '../labels.js';
-import { accountHasOperations, accountHasPlannedPayments, normalizeAccountInput } from '../accounts.js';
+import { accountHasOperations, accountHasObligations, accountHasPlannedPayments, normalizeAccountInput } from '../accounts.js';
 import { daysSince, ensurePersistentStorage, isStoragePersisted } from '../pwa.js';
 
 const BACKUP_STALE_DAYS = 30;
@@ -463,6 +463,11 @@ export function createSettings(app) {
 
         if (accountHasPlannedPayments(app.state, account.id)) {
           app.toast('По счёту есть плановые платежи — удалите их или отправьте счёт в архив');
+          return;
+        }
+
+        if (accountHasObligations(app.state, account.id)) {
+          app.toast('На счёт оформлено обязательство — отправьте счёт в архив');
           return;
         }
 

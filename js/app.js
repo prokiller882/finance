@@ -4,6 +4,7 @@ import { createRouter } from './router.js';
 import { createSeedState } from './seed.js';
 import {
   Category,
+  Obligation,
   PaymentOccurrence,
   PlannedPayment,
   Transaction,
@@ -15,6 +16,7 @@ import { newId } from './util.js';
 import { accountBalance } from './reports/balanceSheet.js';
 import {
   accountHasOperations,
+  accountHasObligations,
   accountHasPlannedPayments,
   normalizeAccountInput,
 } from './accounts.js';
@@ -24,6 +26,7 @@ import { createTransactions } from './screens/transactions.js';
 import { createCalendar } from './screens/calendar.js';
 import { createTransactionSheet } from './components/transactionSheet.js';
 import { createPlannedPaymentSheet } from './components/plannedPaymentSheet.js';
+import { createObligationSheet } from './components/obligationSheet.js';
 import { createReports } from './screens/reports.js';
 import { createSettings } from './screens/settings.js';
 import { createSafeMode } from './screens/safeMode.js';
@@ -224,6 +227,16 @@ const actions = {
     });
   },
 
+  // Обязательство 2.1 — справочная запись: один commit, деньги не двигаются.
+  // План-проекция и график появятся в истории 2.2.
+  createObligation(input) {
+    const obligation = Obligation.create(input).toJSON();
+
+    return store.commit((state) => {
+      state.obligations.push(obligation);
+    });
+  },
+
   updateSettings(patch) {
     const result = store.commit((state) => {
       state.settings = { ...state.settings, ...patch };
@@ -270,6 +283,9 @@ const actions = {
       }
       if (accountHasPlannedPayments(state, id)) {
         throw new Error('По счёту есть плановые платежи — удалите их или отправьте счёт в архив');
+      }
+      if (accountHasObligations(state, id)) {
+        throw new Error('На счёт оформлено обязательство — отправьте счёт в архив');
       }
 
       if (!allowNonZero && accountBalance(state, id) !== 0) {
@@ -396,11 +412,13 @@ function startApp(initialState) {
 
   const transactionSheet = createTransactionSheet(app, { dashboard, transactions });
   const plannedPaymentSheet = createPlannedPaymentSheet(app, { calendar });
+  const obligationSheet = createObligationSheet(app);
   router = createRouter({
     screens,
     overlays: {
       transaction: transactionSheet,
       plannedPayment: plannedPaymentSheet,
+      obligation: obligationSheet,
     },
   });
 

@@ -14,6 +14,14 @@ export function accountHasPlannedPayments(state, accountId) {
   return (state.plannedPayments || []).some((plan) => plan.accountId === accountId);
 }
 
+/** Виды счетов, годящиеся под списание платежей по обязательству (AD-9). */
+export const OBLIGATION_ACCOUNT_KINDS = ['cash', 'card', 'bank'];
+
+/** Есть ли обязательства, ссылающиеся на счёт, — включая архивные. */
+export function accountHasObligations(state, accountId) {
+  return (state.obligations || []).some((obligation) => obligation.accountId === accountId);
+}
+
 /**
  * Проверяет и нормализует данные счёта перед сохранением.
  * excludeId нужен при редактировании, чтобы счёт не конфликтовал сам с собой.

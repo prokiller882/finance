@@ -64,6 +64,14 @@
 
         <section class="block">
           <div class="block__head">
+            <h2>Обязательства</h2>
+            <a class="block__link" id="dash-obligation-add" href="#/obligation/add">Создать</a>
+          </div>
+          <ul class="list" id="dash-obligations"></ul>
+        </section>
+
+        <section class="block">
+          <div class="block__head">
             <h2>Ближайшие платежи</h2>
             <a class="block__link" id="dash-calendar" href="#/calendar" aria-label="Открыть календарь">Календарь</a>
           </div>
@@ -478,6 +486,74 @@
 
       <footer class="sheet__foot">
         <p class="form__error" id="plan-error" role="alert" hidden></p>
+        <button class="btn btn--primary" type="submit">Сохранить</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="obligation-sheet" aria-labelledby="obligation-sheet-title" aria-describedby="obligation-error">
+    <form class="sheet__panel" id="obligation-form" novalidate>
+      <header class="sheet__head">
+        <h2 class="sheet__title" id="obligation-sheet-title">Новое обязательство</h2>
+        <button class="icon-btn" id="obligation-close" type="button" aria-label="Закрыть">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+
+      <div class="sheet__body">
+        <div class="segmented" id="obligation-type" role="group" aria-label="Тип обязательства">
+          <button class="segmented__btn is-active" type="button" data-type="mortgage" aria-pressed="true">Ипотека</button>
+          <button class="segmented__btn" type="button" data-type="consumer" aria-pressed="false">Потребкредит</button>
+        </div>
+
+        <label class="field">
+          <span class="field__label">Название</span>
+          <input id="obligation-name" name="name" type="text" maxlength="40"
+                 autocomplete="off" placeholder="Например, ипотека на Ленина" required>
+        </label>
+
+        <label class="field">
+          <span class="field__label">Сумма кредита</span>
+          <input id="obligation-loan" name="loanAmount" type="text" inputmode="decimal"
+                 autocomplete="off" enterkeyhint="done" placeholder="0,00" required>
+        </label>
+
+        <label class="field">
+          <span class="field__label">Остаток основного долга</span>
+          <input id="obligation-principal" name="initialPrincipal" type="text" inputmode="decimal"
+                 autocomplete="off" enterkeyhint="done" placeholder="0,00" required>
+        </label>
+
+        <label class="field">
+          <span class="field__label">Годовая ставка <span class="field__hint">до 0,01 п.п.</span></span>
+          <input id="obligation-rate" name="rate" type="text" inputmode="decimal"
+                 autocomplete="off" enterkeyhint="done" placeholder="12,5" required>
+        </label>
+
+        <label class="field">
+          <span class="field__label">Договорный платёж</span>
+          <input id="obligation-payment" name="contractPayment" type="text" inputmode="decimal"
+                 autocomplete="off" enterkeyhint="done" placeholder="0,00" required>
+        </label>
+
+        <label class="field">
+          <span class="field__label">День платежа</span>
+          <input id="obligation-day" name="paymentDay" type="text" inputmode="numeric"
+                 autocomplete="off" enterkeyhint="done" placeholder="15" required>
+        </label>
+
+        <label class="field">
+          <span class="field__label">Счёт списания</span>
+          <div class="select-wrap">
+            <select id="obligation-account" name="account"></select>
+          </div>
+        </label>
+
+        <p class="hint">Обязательство пока справочное: деньги не списываются. Ежемесячный график платежей появится в следующем обновлении.</p>
+      </div>
+
+      <footer class="sheet__foot">
+        <p class="form__error" id="obligation-error" role="alert" hidden></p>
         <button class="btn btn--primary" type="submit">Сохранить</button>
       </footer>
     </form>

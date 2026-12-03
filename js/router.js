@@ -3,6 +3,7 @@ const ADD_PATH = '/add';
 const TRANSACTIONS_PATH = '/transactions';
 const CALENDAR_PATH = '/calendar';
 const PLAN_ADD_PATH = '/calendar/add';
+const OBLIGATION_ADD_PATH = '/obligation/add';
 const EDIT_PATH_RE = /^\/edit\/([^/]+)$/;
 const PLAN_EDIT_PATH_RE = /^\/calendar\/edit\/([^/]+)$/;
 const REPORT_KEYS = new Set(['balance', 'income', 'cashflow']);
@@ -76,6 +77,17 @@ export function createRouter({ screens, overlays = {}, defaultPath = DEFAULT_PAT
         transactionId: null,
         planId: decodeId(planMatch[1]),
         basePath: CALENDAR_PATH,
+      };
+    }
+
+    if (path === OBLIGATION_ADD_PATH) {
+      return {
+        name: 'obligation',
+        path,
+        mode: 'create',
+        transactionId: null,
+        planId: null,
+        basePath: DEFAULT_PATH,
       };
     }
 
@@ -199,9 +211,11 @@ export function createRouter({ screens, overlays = {}, defaultPath = DEFAULT_PAT
     overlayBasePath = base.path;
 
     const isTransaction = overlay.name === 'transaction';
-    const title = isTransaction
-      ? (overlay.mode === 'edit' ? 'Редактировать операцию' : 'Новая операция')
-      : (overlay.mode === 'edit' ? 'Редактировать платёж' : 'Новый платёж');
+    const title = overlay.name === 'obligation'
+      ? 'Новое обязательство'
+      : isTransaction
+        ? (overlay.mode === 'edit' ? 'Редактировать операцию' : 'Новая операция')
+        : (overlay.mode === 'edit' ? 'Редактировать платёж' : 'Новый платёж');
 
     ensureInit(base.screen);
     updateChrome({

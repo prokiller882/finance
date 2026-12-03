@@ -438,6 +438,9 @@ body.is-sheet-open #app { overflow: hidden; }
   text-align: center;
 }
 
+/* Прямое действие в пустом состоянии блока обязательств. */
+.empty__action { margin-top: var(--space-3); }
+
 /* Нижняя навигация */
 
 .tabbar {

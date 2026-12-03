@@ -1,5 +1,10 @@
 export { Transaction, TRANSACTION_TYPES } from './transaction.js';
 export {
+  Obligation,
+  OBLIGATION_TYPES,
+  OBLIGATION_NAME_MAX_LENGTH,
+} from './obligation.js';
+export {
   PlannedPayment,
   PLANNED_PAYMENT_TYPES,
   RECURRENCE_TYPES,

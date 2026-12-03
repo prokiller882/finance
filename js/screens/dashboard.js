@@ -6,9 +6,11 @@ import {
   monthKey,
   monthRange,
   shiftMonthKey,
+  todayISO,
 } from '../format.js';
 import { accountBalance } from '../reports/balanceSheet.js';
 import { buildDashboardOverview } from '../reports/overview.js';
+import { remainingAsOf } from '../obligations.js';
 import { createTransactionRow } from '../components/transactionRow.js';
 import { accountSubtitle, PAYMENT_STATUS_LABELS, saveFailureMessage } from '../labels.js';
 import { buildUpcomingPayments, paymentAmount, paymentTitle } from '../payments.js';
@@ -20,6 +22,7 @@ export function createDashboard(app) {
   let monthEl;
   let currentMonthBtn;
   let accountsEl;
+  let obligationsEl;
   let recentTitleEl;
   let recentEl;
   let allTransactionsLink;
@@ -48,6 +51,42 @@ export function createDashboard(app) {
           class: 'row__amount',
           text: formatMoney(accountBalance(state, account.id), currency),
         }),
+      ]));
+    }
+  }
+
+  function renderObligations(state) {
+    clear(obligationsEl);
+    const currency = state.settings.currency;
+    const obligations = state.obligations || [];
+
+    if (!obligations.length) {
+      // Блок виден и при нуле: честное пустое состояние с прямым действием.
+      obligationsEl.append(el('li', { class: 'empty' }, [
+        el('span', { text: 'Обязательств пока нет — заведите ипотеку или кредит.' }),
+        el('button', {
+          class: 'btn btn--tiny empty__action',
+          type: 'button',
+          text: 'Создать обязательство',
+          dataset: { action: 'add-obligation' },
+        }),
+      ]));
+      return;
+    }
+
+    // Полный список без свёртки: строка — название, остаток на сегодня,
+    // договорный платёж и его день.
+    for (const obligation of obligations) {
+      const remaining = remainingAsOf(state, obligation.id, todayISO()) ?? 0;
+      obligationsEl.append(el('li', { class: 'row' }, [
+        el('div', { class: 'row__main' }, [
+          el('span', { class: 'row__title', text: obligation.name }),
+          el('span', {
+            class: 'row__sub',
+            text: `Платёж ${formatMoney(obligation.contractPayment, currency)} · ${obligation.paymentDay} числа`,
+          }),
+        ]),
+        el('span', { class: 'row__amount', text: formatMoney(remaining, currency) }),
       ]));
     }
   }
@@ -124,6 +163,7 @@ export function createDashboard(app) {
     currentMonthBtn.hidden = month === monthKey();
 
     renderAccounts(state);
+    renderObligations(state);
     renderPayments(state);
     renderRecent(state, overview.transactions, range);
   }
@@ -144,6 +184,7 @@ export function createDashboard(app) {
       monthEl = $('#dash-month', root);
       currentMonthBtn = $('#dash-current-month', root);
       accountsEl = $('#dash-accounts', root);
+      obligationsEl = $('#dash-obligations', root);
       recentTitleEl = $('#dash-recent-title', root);
       recentEl = $('#dash-recent', root);
       allTransactionsLink = $('#dash-all-transactions', root);
@@ -171,6 +212,12 @@ export function createDashboard(app) {
         if (!button) return;
         app.calendar?.setSelectedDate(button.dataset.date);
         app.navigate('/calendar');
+      });
+
+      obligationsEl.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-action="add-obligation"]');
+        if (!button) return;
+        app.navigate('/obligation/add');
       });
 
       recentEl.addEventListener('click', (event) => {

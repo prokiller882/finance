@@ -1,9 +1,13 @@
 import { createSeedState } from './seed.js';
 import { todayISO } from './format.js';
 import { SCHEMA_VERSION } from './schema.js';
+import { OBLIGATION_ACCOUNT_KINDS } from './accounts.js';
 import {
   Budget,
   Category,
+  Obligation,
+  OBLIGATION_TYPES,
+  OBLIGATION_NAME_MAX_LENGTH,
   PaymentOccurrence,
   PlannedPayment,
   Transaction,
@@ -29,6 +33,10 @@ const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 const CURRENCY_SET = new Set(['RUB', 'USD', 'EUR', 'KZT', 'BYN']);
 const THEME_SET = new Set(['system', 'light', 'dark']);
 const ACCOUNT_KIND_SET = new Set(['cash', 'card', 'bank', 'savings']);
+// Счёт списания обязательства — только расходный, накопления недоступны (AD-9);
+// типы обязательства — границы модели. Оба набора выводятся из единого источника.
+const OBLIGATION_ACCOUNT_KIND_SET = new Set(OBLIGATION_ACCOUNT_KINDS);
+const OBLIGATION_TYPE_SET = new Set(OBLIGATION_TYPES);
 const RATE_BP_MAX = 10000;
 
 const isBoolean = (value) => typeof value === 'boolean';
@@ -40,6 +48,10 @@ const isNullableMinor = (value) => value === null
   || (Number.isSafeInteger(value) && value >= 0);
 const isNullableSignedMinor = (value) => value === null || Number.isSafeInteger(value);
 const isAnchorDay = (value) => Number.isInteger(value) && value >= 1 && value <= 31;
+const isPositiveMinor = (value) => Number.isSafeInteger(value) && value > 0;
+const isObligationName = (value) => typeof value === 'string'
+  && value.trim().length >= 1
+  && value.trim().length <= OBLIGATION_NAME_MAX_LENGTH;
 
 /**
  * Поля схемы v4 и их умолчания. Значение неверной формы заменяется
@@ -118,7 +130,50 @@ const V4_PLAN_FIELDS = {
   },
 };
 
+// Договорные поля обязательства (история 2.1). Умолчания подобраны так,
+// чтобы восстановленная запись прошла валидацию модели: минимальные деньги,
+// accountId подставляется из migrate() — первый годный для списания счёт.
 const V4_OBLIGATION_FIELDS = {
+  type: {
+    default: 'consumer',
+    valid: (value) => OBLIGATION_TYPE_SET.has(value),
+    expected: '"mortgage" или "consumer"',
+  },
+  name: {
+    default: 'Обязательство',
+    valid: isObligationName,
+    expected: `строка от 1 до ${OBLIGATION_NAME_MAX_LENGTH} символов`,
+  },
+  loanAmount: {
+    default: 1,
+    valid: isPositiveMinor,
+    expected: 'целое число копеек больше нуля',
+  },
+  initialPrincipal: {
+    default: 1,
+    valid: isPositiveMinor,
+    expected: 'целое число копеек больше нуля',
+  },
+  annualRateBp: {
+    default: 0,
+    valid: isRateBp,
+    expected: 'целое число от 0 до 10000',
+  },
+  contractPayment: {
+    default: 1,
+    valid: isPositiveMinor,
+    expected: 'целое число копеек больше нуля',
+  },
+  paymentDay: {
+    default: 1,
+    valid: isAnchorDay,
+    expected: 'число от 1 до 31',
+  },
+  accountId: {
+    default: null,
+    valid: isNonEmptyString,
+    expected: 'строка — id счёта списания',
+  },
   archived: {
     default: false,
     valid: isBoolean,
@@ -249,6 +304,28 @@ export function migrate(data) {
   const settings = isPlainObject(data.settings) ? data.settings : {};
   const updatedAt = isISODateTime(data.updatedAt) ? data.updatedAt : now;
 
+  const accounts = data.accounts.map((account, index) => {
+    const source = isPlainObject(account) ? account : {};
+    const next = {
+      ...source,
+      archived: source.archived ?? false,
+      openingBalance: source.openingBalance ?? 0,
+      kind: source.kind ?? 'cash',
+      name: typeof source.name === 'string' ? source.name.trim() : source.name,
+    };
+    return applyV4Fields(next, V4_ACCOUNT_FIELDS, `accounts[${index}]`, warnings);
+  });
+
+  // Умолчание accountId для обязательств: активный счёт, годный под списание;
+  // при его отсутствии — любой расходный; если и такого нет — null,
+  // и validateState честно сообщит о невозстановимой записи.
+  const spendingAccounts = accounts.filter(
+    (account) => OBLIGATION_ACCOUNT_KIND_SET.has(account.kind) && isNonEmptyString(account.id),
+  );
+  const defaultObligationAccountId = (
+    spendingAccounts.find((account) => !account.archived) || spendingAccounts[0] || null
+  )?.id ?? null;
+
   const state = {
     // Неизвестные верхнеуровневые ключи переживают миграцию и экспорт.
     ...data,
@@ -262,17 +339,7 @@ export function migrate(data) {
       currency: settings.currency ?? 'RUB',
       theme: settings.theme ?? 'system',
     },
-    accounts: data.accounts.map((account, index) => {
-      const source = isPlainObject(account) ? account : {};
-      const next = {
-        ...source,
-        archived: source.archived ?? false,
-        openingBalance: source.openingBalance ?? 0,
-        kind: source.kind ?? 'cash',
-        name: typeof source.name === 'string' ? source.name.trim() : source.name,
-      };
-      return applyV4Fields(next, V4_ACCOUNT_FIELDS, `accounts[${index}]`, warnings);
-    }),
+    accounts,
     categories: migrateCategories(data.categories, warnings),
     transactions: data.transactions.map((transaction, index) => {
       const source = isPlainObject(transaction) ? transaction : {};
@@ -330,7 +397,24 @@ export function migrate(data) {
         });
       }
       const source = isPlainObject(obligation) ? obligation : {};
-      return applyV4Fields(source, V4_OBLIGATION_FIELDS, `obligations[${index}]`, warnings);
+      const createdAt = source.createdAt || source.updatedAt || now;
+      const prepared = {
+        ...source,
+        name: typeof source.name === 'string' ? source.name.trim() : source.name,
+        createdAt,
+        updatedAt: source.updatedAt || createdAt,
+      };
+      // Сумма кредита не может быть меньше остатка: если поле пришлось
+      // заменять умолчанием, подстраховываем инвариант модели.
+      const loanFallback = Math.max(
+        isPositiveMinor(prepared.loanAmount) ? prepared.loanAmount : 0,
+        isPositiveMinor(prepared.initialPrincipal) ? prepared.initialPrincipal : 0,
+        1,
+      );
+      return applyV4Fields(prepared, V4_OBLIGATION_FIELDS, `obligations[${index}]`, warnings, {
+        loanAmount: loanFallback,
+        accountId: defaultObligationAccountId,
+      });
     }),
     obligationAdjustments: v4Array(
       data.obligationAdjustments,
@@ -396,6 +480,7 @@ export function validateState(state) {
   }
 
   const accountIds = new Set();
+  const accountById = new Map();
   if (!Array.isArray(state.accounts)) {
     addError('accounts', 'Раздел счетов должен быть массивом.');
   } else {
@@ -412,6 +497,7 @@ export function validateState(state) {
         addError(`${path}.id`, 'Повторяющийся id счёта.');
       } else {
         accountIds.add(account.id);
+        accountById.set(account.id, account);
       }
 
       if (
@@ -626,16 +712,32 @@ export function validateState(state) {
     });
   }
 
+  const obligationIds = new Set();
   if (!Array.isArray(state.obligations)) {
     addError('obligations', 'Раздел обязательств должен быть массивом.');
   } else {
-    state.obligations.forEach((obligation, index) => {
+    state.obligations.forEach((raw, index) => {
       const path = `obligations[${index}]`;
-      if (!isPlainObject(obligation)) {
-        addError(path, 'Обязательство должно быть объектом.');
-      } else if (typeof obligation.archived !== 'boolean') {
-        addError(`${path}.archived`, 'Признак архива обязательства должен быть boolean.');
+      const obligation = entityFromJSON(Obligation, raw, path, errors);
+      if (!obligation) return;
+
+      if (obligationIds.has(obligation.id)) {
+        addError(`${path}.id`, 'Повторяющийся id обязательства.');
+      } else {
+        obligationIds.add(obligation.id);
       }
+
+      const account = accountById.get(obligation.accountId);
+      if (!account) {
+        addError(`${path}.accountId`, 'Счёт обязательства не найден.');
+      } else if (!OBLIGATION_ACCOUNT_KIND_SET.has(account.kind)) {
+        addError(
+          `${path}.accountId`,
+          'Обязательство может ссылаться только на счёт наличных, карты или банка.',
+        );
+      }
+      // Инвариант «ровно один план» здесь не проверяем: план-проекция
+      // появится только в истории 2.2.
     });
   }
 

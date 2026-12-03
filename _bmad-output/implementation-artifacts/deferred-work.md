@@ -22,3 +22,15 @@
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-4-системные-категории-не-выбираются-вручную.md`
   summary: План с `sys-interest` и `obligationId` нельзя оплатить: `payPlannedPayment()` создаёт операцию без `obligationId`, и `store.commit()` возвращает `{ ok: false, reason: 'invalid' }` с общим тостом.
   evidence: План с системной категорией появляется только импортом (UI её не предлагает); перенос `obligationId` при оплате и разбивка на тело/проценты — эпик 3, спека 1.4 их явно исключает. Данные при отказе не меняются.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-1-создание-обязательства-и-его-блок-на-обзоре.md`
+  summary: `remainingAsOf()` вычитает только `principal > 0`, поэтому возвраты тела обязательства (отрицательный `principal`) не поднимут долг — остаток будет занижен.
+  evidence: В 2.1 приложение не создаёт операций оплаты обязательства — достижимо только данными эпика 3; модель уже допускает знаковый `principal` (тест storage «signed principal accepted»). Settles: спека эпика 3 задаст семантику возвратов и фильтр в `remainingAsOf` с тестом.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-1-создание-обязательства-и-его-блок-на-обзоре.md`
+  summary: Архивное обязательство (например, из импорта) показывается в блоке обзора как обычное — без пометки «в архиве».
+  evidence: UI-архивации обязательств нет до 2.5 (там же контракт «помечается в списке» по эпику); `validateState` разрешает `archived: true`, dashboard рендерит такую запись общей строкой.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-2-1-создание-обязательства-и-его-блок-на-обзоре.md`
+  summary: В перечне overlay `AGENTS.md` не добавлен `#/obligation/add` (строка про `#/add`, `#/edit/{id}`, `#/calendar/add`, `#/calendar/edit/{id}`).
+  evidence: Поведение реализовано и покрыто тестами nav/direct; фикс требует правки agent-context файла, что по правилам шага выносится отдельной задачей.
