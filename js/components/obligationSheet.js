@@ -8,7 +8,8 @@ import { saveFailureMessage } from '../labels.js';
 /**
  * Модальная форма создания обязательства. Живёт в <dialog> вне экранов;
  * #/obligation/add открывает её над обзором. Права и архива нет —
- * это истории 2.3–2.5; план-проекцию строит 2.2.
+ * это истории 2.3–2.5; план-проекцию создаёт агрегатная команда
+ * createObligation истории 2.2 одним commit.
  */
 export function createObligationSheet(app) {
   const dialog = document.getElementById('obligation-sheet');
