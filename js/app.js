@@ -297,11 +297,7 @@ const actions = {
 
       const refusal = obligationEditRefusal(state, id, input);
       if (refusal) {
-        throw new ValidationError(
-          'obligation',
-          refusal.reason === 'currentMonth' ? 'paymentDay' : 'contractPayment',
-          refusal.message,
-        );
+        throw new ValidationError('obligation', refusal.field, refusal.message);
       }
 
       const next = Obligation.create(

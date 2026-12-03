@@ -92,7 +92,7 @@ export function createDashboard(app) {
           el('a', {
             class: 'icon-btn',
             href: `#/obligation/edit/${encodeURIComponent(obligation.id)}`,
-            attrs: { 'aria-label': 'Править обязательство' },
+            attrs: { 'aria-label': `Править обязательство «${obligation.name}»` },
           }, [
             icon(['M4 20h4l10-10-4-4L4 16v4Z', 'M13.5 6.5l4 4']),
           ]),

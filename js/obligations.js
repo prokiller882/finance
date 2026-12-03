@@ -214,9 +214,10 @@ function unresolvedDates(state, plan, from, to) {
  * - платёж/ставка/счёт под отказом при просроченном неоплаченном вхождении;
  * - смена дня под отказом при неоплаченном вхождении в текущем месяце.
  * До эпика 3 это означает: при наступившем сроке правится только название.
- * Возвращает причину с готовым объяснением (его печатает лист в форму до
- * submit; команда бросает тем же ValidationError для прямого вызова) или null.
- * @returns {{ reason: 'overdue' | 'currentMonth', message: string } | null}
+ * Возвращает причину, реально изменённое поле (его лист фокусит, команда
+ * атрибутирует им ValidationError) и готовое объяснение (его печатает лист
+ * в форму до submit) или null.
+ * @returns {{ reason: 'overdue' | 'currentMonth', field: string, message: string } | null}
  */
 export function obligationEditRefusal(state, obligationId, input = {}, today = todayISO()) {
   const obligation = (state.obligations || []).find((item) => item.id === obligationId);
@@ -224,17 +225,19 @@ export function obligationEditRefusal(state, obligationId, input = {}, today = t
   if (!obligation || !plan) return null;
 
   const isChanged = (field) => input[field] !== undefined && input[field] !== obligation[field];
-  const moneyChanged = isChanged('contractPayment')
-    || isChanged('annualRateBp')
-    || isChanged('accountId');
+  // Приоритет атрибуции — по порядку полей в форме; берём первое реально
+  // изменённое, а не всегда contractPayment.
+  const changedField = (fields) => fields.find((field) => isChanged(field));
+  const moneyField = changedField(['contractPayment', 'annualRateBp', 'accountId']);
   const dayChanged = isChanged('paymentDay');
-  if (!moneyChanged && !dayChanged) return null;
+  if (!moneyField && !dayChanged) return null;
 
   const seriesStart = seriesStartDate(plan);
 
-  if (moneyChanged && unresolvedDates(state, plan, seriesStart, addDaysISO(today, -1)).length) {
+  if (moneyField && unresolvedDates(state, plan, seriesStart, addDaysISO(today, -1)).length) {
     return {
       reason: 'overdue',
+      field: moneyField,
       message: 'Есть просроченный неоплаченный платёж — сначала оплатите его или пропустите, затем правьте условия.',
     };
   }
@@ -244,6 +247,7 @@ export function obligationEditRefusal(state, obligationId, input = {}, today = t
     if (unresolvedDates(state, plan, range.from, range.to).length) {
       return {
         reason: 'currentMonth',
+        field: 'paymentDay',
         message: 'В этом месяце есть неоплаченный платёж — сначала оплатите его или пропустите, затем меняйте день.',
       };
     }

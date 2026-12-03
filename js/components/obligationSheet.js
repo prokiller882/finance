@@ -279,7 +279,13 @@ export function createObligationSheet(app) {
       });
       if (refusal) {
         showError(refusal.message);
-        (refusal.reason === 'currentMonth' ? refs.day : refs.payment).focus({ preventScroll: true });
+        const focusByField = {
+          contractPayment: refs.payment,
+          annualRateBp: refs.rate,
+          paymentDay: refs.day,
+          accountId: refs.account,
+        };
+        (focusByField[refusal.field] ?? refs.payment).focus({ preventScroll: true });
         return;
       }
     }
@@ -291,10 +297,16 @@ export function createObligationSheet(app) {
     // Предупреждаем до сохранения, но не блокируем: повторное «Сохранить»
     // подтверждает.
     if (!debtGrowthAcknowledged) {
+      // Снимок editing снят при открытии, а живой app.state мог измениться
+      // storage-событием из другой вкладки: «изменён ли платёж/ставка»
+      // сверяем со свежей записью, снимок — только fallback.
+      const live = isEdit
+        ? (app.state.obligations || []).find((item) => item.id === editing.id) || editing
+        : null;
       let monthInterest = 0;
       if (!isEdit) {
         monthInterest = firstMonthInterest({ initialPrincipal, annualRateBp });
-      } else if (contractPayment !== editing.contractPayment || annualRateBp !== editing.annualRateBp) {
+      } else if (contractPayment !== live.contractPayment || annualRateBp !== live.annualRateBp) {
         monthInterest = monthInterestOnRemaining(app.state, editing.id, annualRateBp, todayISO());
       }
       if (contractPayment < monthInterest) {
