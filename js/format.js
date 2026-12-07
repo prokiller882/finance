@@ -26,7 +26,7 @@ export function parseRateBp(raw, { allowZero = true } = {}) {
   const text = String(raw ?? '').trim();
   if (!text || /[-−]/.test(text)) return null;
 
-  const normalized = text.replace(/\s+/g, '').replace(/%+$/, '').replace(',', '.');
+  const normalized = text.replace(/\s+/g, '').replace(/%$/, '').replace(',', '.');
   if (!/^\d+(\.\d{1,2})?$/.test(normalized)) return null;
 
   // Math.round здесь только против шума двоичной арифметики (12.56 * 100 = 1255.99…),
