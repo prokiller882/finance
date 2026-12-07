@@ -17,6 +17,7 @@ import { occursOn } from './recurrence.js';
 import {
   projectionPlanInput, obligationEditRefusal, firstPaymentDate, obligationAdjustmentRefusal,
   obligationArchiveRefusal, obligationRestoreRefusal, obligationResumeStartDate,
+  obligationDeleteRefusal,
 } from './obligations.js';
 import { newId } from './util.js';
 import { accountBalance } from './reports/balanceSheet.js';
@@ -403,6 +404,29 @@ const actions = {
       }, { id: plan.id }).toJSON();
       state.plannedPayments[planIndex] = { ...plan, ...nextPlan };
       state.plannedPayments[planIndex].updatedAt = now;
+    });
+  },
+
+  deleteObligationAggregate(id) {
+    return store.commit((state) => {
+      const refusal = obligationDeleteRefusal(state, id);
+      if (refusal) {
+        throw new ValidationError('obligation', refusal.reason, refusal.message);
+      }
+
+      const planIds = new Set(
+        state.plannedPayments
+          .filter((plan) => plan.obligationId === id)
+          .map((plan) => plan.id),
+      );
+      state.obligations = state.obligations.filter((item) => item.id !== id);
+      state.plannedPayments = state.plannedPayments.filter((plan) => plan.obligationId !== id);
+      state.paymentOccurrences = state.paymentOccurrences.filter(
+        (occurrence) => !planIds.has(occurrence.planId),
+      );
+      state.obligationAdjustments = state.obligationAdjustments.filter(
+        (adjustment) => adjustment.obligationId !== id,
+      );
     });
   },
 

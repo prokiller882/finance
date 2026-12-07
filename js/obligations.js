@@ -178,6 +178,33 @@ export function obligationPlan(state, obligationId) {
   return (state.plannedPayments || []).find((plan) => plan.obligationId === obligationId) || null;
 }
 
+/** Guard удаления обязательства без сохранённой истории или операций. */
+export function obligationDeleteRefusal(state, obligationId) {
+  const obligation = (state.obligations || []).find((item) => item.id === obligationId);
+  if (!obligation) {
+    return { reason: 'missing', message: 'Обязательство не найдено.' };
+  }
+
+  const planIds = new Set(
+    (state.plannedPayments || [])
+      .filter((plan) => plan.obligationId === obligationId)
+      .map((plan) => plan.id),
+  );
+  if ((state.paymentOccurrences || []).some((occurrence) => planIds.has(occurrence.planId))) {
+    return {
+      reason: 'history',
+      message: 'Есть оплаченные или пропущенные вхождения. Удалить обязательство нельзя; при нулевом остатке его можно архивировать.',
+    };
+  }
+  if ((state.transactions || []).some((transaction) => transaction.obligationId === obligationId)) {
+    return {
+      reason: 'transaction',
+      message: 'Есть связанные операции. Удалить обязательство нельзя; при нулевом остатке его можно архивировать.',
+    };
+  }
+  return null;
+}
+
 /** Guard архива: только найденное активное обязательство с погашенным долгом. */
 export function obligationArchiveRefusal(state, obligationId, today = todayISO()) {
   const obligation = (state.obligations || []).find((item) => item.id === obligationId);

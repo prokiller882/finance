@@ -2,9 +2,10 @@
 title: '2.5 Удаление обязательства без истории'
 type: 'feature'
 created: '2026-12-07'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 review_loop_iteration: 0
+baseline_commit: '087ccab94ca83f149c40ca66dab8180ae231633f'
 context:
   - '{project-root}/AGENTS.md'
   - '{project-root}/_bmad-output/implementation-artifacts/epic-2-context.md'
@@ -58,11 +59,11 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `js/obligations.js` — чистый guard удаления проверяет существование обязательства, stored-историю и связанные операции; единая причина отказа для UI и команды.
-- [ ] `js/app.js` — `deleteObligationAggregate`: один guarded commit удаляет ровно выбранный агрегат и отказывает без изменения `rev` при истории или неизвестном id.
-- [ ] `js/screens/dashboard.js` — inline-действие с понятной подписью, confirm/cancel, отказ с объяснением и восстановление фокуса после rerender.
-- [ ] `/home/user123/finance-tests` — тесты I/O matrix в logic/direct/dom; полная регрессия наборами logic, storage, dom, nav, direct, imports, safe-mode.
-- [ ] `sw.js`, `AGENTS.md`, `docs/qa-checklist.md`, `ROADMAP.md`, `deferred-work.md` — CACHE v16, описать границы удаления и убрать разрешённую deferred-запись после реализации.
+- [x] `js/obligations.js` — чистый guard удаления проверяет существование обязательства, stored-историю и связанные операции; единая причина отказа для UI и команды.
+- [x] `js/app.js` — `deleteObligationAggregate`: один guarded commit удаляет ровно выбранный агрегат и отказывает без изменения `rev` при истории или неизвестном id.
+- [x] `js/screens/dashboard.js` — inline-действие с понятной подписью, confirm/cancel, отказ с объяснением и восстановление фокуса после rerender.
+- [x] `/home/user123/finance-tests` — тесты I/O matrix в logic/direct/dom; полная регрессия наборами logic, storage, dom, nav, direct, imports, safe-mode.
+- [x] `sw.js`, `AGENTS.md`, `docs/qa-checklist.md`, `ROADMAP.md`, `deferred-work.md` — CACHE v16, описать границы удаления и убрать разрешённую deferred-запись после реализации.
 
 **Acceptance Criteria:**
 - Given обязательство без stored-оплат/пропусков и без связанных операций, when удаление подтверждено, then одним commit удалены обязательство, его план, вхождения и корректировки, а операции и остатки счетов не изменились.
@@ -72,15 +73,26 @@ context:
 
 ## Implementation Notes
 
+- Добавлен чистый `obligationDeleteRefusal`: отказывает на stored-вхождениях и любых операциях со ссылкой; та же причина и текст используются в UI и guarded-команде.
+- `deleteObligationAggregate` одним commit фильтрует выбранное обязательство, все его планы, связанные stored-вхождения и корректировки. Команда не удаляет операции и счета; отказ не продвигает `rev`.
+- В строке обзора добавлено доступное действие удаления с confirm, preflight-объяснением и возвратом фокуса на соседнее действие или кнопку создания.
+- Тесты logic/direct/dom покрывают матрицу; все семь наборов регрессии и `scripts/check-precache.mjs` прошли.
+
 ## Spec Change Log
 
 ## Review Triage Log
 
+- **BH-1 — patch** — Чек-лист не пояснял, что долг может быть ненулевым: добавлено явное условие, что остаток не блокирует удаление без истории.
+- **BH-2 — patch** — Краткое описание в roadmap не фиксировало это исключение: уточнено, что ненулевой остаток сам по себе не запрещает удаление.
+- **BH-3 — false** — Путь `/home/user123/finance-tests` в строке списка работ — ссылка на фактическое расположение тестов этой среды, не команда; запускаемая команда уже использует `~/finance-tests`, ошибка выполнения не воспроизводится.
+- **BH-4 — patch** — Чек-лист не называл сохранность прочих данных; добавлена проверка, что соседние обязательства, планы и корректировки, операции, счета и балансы остаются неизменными.
+- **BH-5 — false** — В разделе Manual checks прямо указано, что браузерные проверки на 360/1024 px и в светлой/тёмной темах не запускались; статус командных проверок указан отдельно.
+
 ## Verification
 
 **Commands:**
-- `node scripts/check-precache.mjs` — ожидается PASS с `CACHE finance-shell-v16`.
-- `cd ~/finance-tests && for t in logic storage dom nav direct imports safe-mode; do ./node-v22.11.0-linux-x64/bin/node "$t.mjs" || exit; done` — ожидается PASS.
+- `node scripts/check-precache.mjs` — PASS: `PRECACHE` сверён, `CACHE finance-shell-v16`.
+- `cd ~/finance-tests && for t in logic storage dom nav direct imports safe-mode; do ./node-v22.11.0-linux-x64/bin/node "$t.mjs" || exit; done` — PASS: все семь наборов.
 
 **Manual checks:**
-- На 360/1024 px проверить confirm/cancel, отказ при истории, успешное удаление и перемещение фокуса; также проверить светлую и тёмную темы.
+- Не запускались в браузере: на 360/1024 px проверить confirm/cancel, отказ при истории, успешное удаление и перемещение фокуса; также проверить светлую и тёмную темы.

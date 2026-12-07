@@ -12,6 +12,7 @@ import { accountBalance } from '../reports/balanceSheet.js';
 import { buildDashboardOverview } from '../reports/overview.js';
 import {
   remainingAsOf, obligationArchiveRefusal, obligationRestoreRefusal,
+  obligationDeleteRefusal,
 } from '../obligations.js';
 import { createTransactionRow } from '../components/transactionRow.js';
 import { accountSubtitle, PAYMENT_STATUS_LABELS, saveFailureMessage } from '../labels.js';
@@ -124,6 +125,14 @@ export function createDashboard(app) {
             icon(obligation.archived
               ? ['M4 20h16', 'M6 20V9l6-5 6 5v11', 'M9 14l3-3 3 3', 'M12 11v6']
               : ['M3 7h18v14H3z', 'M3 11h18', 'M10 15h4']),
+          ]),
+          el('button', {
+            class: 'icon-btn',
+            type: 'button',
+            dataset: { action: 'delete-obligation', id: obligation.id },
+            attrs: { 'aria-label': `Удалить обязательство «${obligation.name}»` },
+          }, [
+            icon(['M4 7h16', 'M10 11v6', 'M14 11v6', 'M5 7l1 14h12l1-14', 'M9 7V4h6v3']),
           ]),
         ]),
       ]));
@@ -257,6 +266,39 @@ export function createDashboard(app) {
         const button = event.target.closest('[data-action="add-obligation"]');
         if (button) {
           app.navigate('/obligation/add');
+          return;
+        }
+
+        const deleteAction = event.target.closest('[data-action="delete-obligation"]');
+        if (deleteAction) {
+          const { id } = deleteAction.dataset;
+          const refusal = obligationDeleteRefusal(app.state, id);
+          if (refusal) {
+            app.toast(refusal.message);
+            return;
+          }
+
+          const obligation = app.state.obligations.find((item) => item.id === id);
+          const rows = Array.from(obligationsEl.querySelectorAll('li.row'));
+          const rowIndex = rows.indexOf(deleteAction.closest('li.row'));
+          const confirmed = window.confirm(
+            `Удалить «${obligation.name}» вместе с графиком и корректировками? Операции и счета не затрагиваются.`,
+          );
+          if (!confirmed) return;
+
+          const result = app.actions.deleteObligationAggregate(id);
+          if (!result.ok) {
+            const currentRefusal = obligationDeleteRefusal(app.state, id);
+            app.toast(currentRefusal?.message || saveFailureMessage(result.reason));
+            return;
+          }
+
+          app.toast('Обязательство удалено');
+          const remainingRows = Array.from(obligationsEl.querySelectorAll('li.row'));
+          const focusRow = remainingRows[Math.min(rowIndex, remainingRows.length - 1)];
+          const focusTarget = focusRow?.querySelector('.row__actions a, .row__actions button')
+            || obligationsEl.querySelector('[data-action="add-obligation"]');
+          focusTarget?.focus();
           return;
         }
 
