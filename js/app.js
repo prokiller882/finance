@@ -16,6 +16,7 @@ import { todayISO, toISO } from './format.js';
 import { occursOn } from './recurrence.js';
 import {
   projectionPlanInput, obligationEditRefusal, firstPaymentDate, obligationAdjustmentRefusal,
+  obligationArchiveRefusal, obligationRestoreRefusal, obligationResumeStartDate,
 } from './obligations.js';
 import { newId } from './util.js';
 import { accountBalance } from './reports/balanceSheet.js';
@@ -343,6 +344,65 @@ const actions = {
 
       const nextPlan = PlannedPayment.create(planInput, { id: plan.id }).toJSON();
       state.plannedPayments[planIndex] = { ...plan, ...nextPlan };
+    });
+  },
+
+  archiveObligation(id) {
+    const today = todayISO();
+    return store.commit((state) => {
+      const refusal = obligationArchiveRefusal(state, id, today);
+      if (refusal) {
+        throw new ValidationError('obligation', refusal.reason, refusal.message);
+      }
+
+      const obligation = state.obligations.find((item) => item.id === id);
+      const planIndex = state.plannedPayments.findIndex((plan) => plan.obligationId === id);
+      const plan = state.plannedPayments[planIndex];
+      const now = new Date().toISOString();
+
+      obligation.archived = true;
+      obligation.updatedAt = now;
+      plan.archived = true;
+      plan.updatedAt = now;
+      // Будущие статусы не история. Сохраняем все записи на/до today,
+      // включая paid/skipped, но очищаем будущие stored-вхождения серии.
+      state.paymentOccurrences = state.paymentOccurrences.filter(
+        (occurrence) => occurrence.planId !== plan.id || occurrence.date <= today,
+      );
+    });
+  },
+
+  restoreObligation(id) {
+    const today = todayISO();
+    return store.commit((state) => {
+      const refusal = obligationRestoreRefusal(state, id);
+      if (refusal) {
+        throw new ValidationError('obligation', refusal.reason, refusal.message);
+      }
+
+      const obligation = state.obligations.find((item) => item.id === id);
+      const planIndex = state.plannedPayments.findIndex((plan) => plan.obligationId === id);
+      const plan = state.plannedPayments[planIndex];
+      const startDate = obligationResumeStartDate(state, id, today);
+      if (!startDate) {
+        throw new ValidationError('obligation', 'plan', 'Не удалось восстановить график обязательства.');
+      }
+
+      const now = new Date().toISOString();
+      obligation.archived = false;
+      obligation.updatedAt = now;
+
+      const nextPlan = PlannedPayment.create({
+        ...plan,
+        archived: false,
+        startDate,
+        // Якорь и идентичность серии остаются прежними.
+        anchorDay: plan.anchorDay,
+        createdAt: plan.createdAt,
+        updatedAt: undefined,
+      }, { id: plan.id }).toJSON();
+      state.plannedPayments[planIndex] = { ...plan, ...nextPlan };
+      state.plannedPayments[planIndex].updatedAt = now;
     });
   },
 
