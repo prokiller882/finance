@@ -178,6 +178,86 @@ export function obligationPlan(state, obligationId) {
   return (state.plannedPayments || []).find((plan) => plan.obligationId === obligationId) || null;
 }
 
+/** Guard удаления обязательства без сохранённой истории или операций. */
+export function obligationDeleteRefusal(state, obligationId) {
+  const obligation = (state.obligations || []).find((item) => item.id === obligationId);
+  if (!obligation) {
+    return { reason: 'missing', message: 'Обязательство не найдено.' };
+  }
+
+  const planIds = new Set(
+    (state.plannedPayments || [])
+      .filter((plan) => plan.obligationId === obligationId)
+      .map((plan) => plan.id),
+  );
+  if ((state.paymentOccurrences || []).some((occurrence) => planIds.has(occurrence.planId))) {
+    return {
+      reason: 'history',
+      message: 'Есть оплаченные или пропущенные вхождения. Удалить обязательство нельзя; при нулевом остатке его можно архивировать.',
+    };
+  }
+  if ((state.transactions || []).some((transaction) => transaction.obligationId === obligationId)) {
+    return {
+      reason: 'transaction',
+      message: 'Есть связанные операции. Удалить обязательство нельзя; при нулевом остатке его можно архивировать.',
+    };
+  }
+  return null;
+}
+
+/** Guard архива: только найденное активное обязательство с погашенным долгом. */
+export function obligationArchiveRefusal(state, obligationId, today = todayISO()) {
+  const obligation = (state.obligations || []).find((item) => item.id === obligationId);
+  if (!obligation) return { reason: 'missing', message: 'Обязательство не найдено.' };
+  if (obligation.archived) {
+    return { reason: 'archived', message: 'Обязательство уже находится в архиве.' };
+  }
+
+  const plan = obligationPlan(state, obligationId);
+  if (!plan || plan.archived) {
+    return { reason: 'plan', message: 'График обязательства не найден или уже архивирован.' };
+  }
+  if (remainingAsOf(state, obligationId, today) !== 0) {
+    return { reason: 'balance', message: 'Архивировать можно только обязательство с нулевым остатком.' };
+  }
+  return null;
+}
+
+/** Guard возврата: обязательство и его план должны быть архивированы вместе. */
+export function obligationRestoreRefusal(state, obligationId) {
+  const obligation = (state.obligations || []).find((item) => item.id === obligationId);
+  if (!obligation) return { reason: 'missing', message: 'Обязательство не найдено.' };
+  if (!obligation.archived) {
+    return { reason: 'active', message: 'Обязательство уже активно.' };
+  }
+
+  const plan = obligationPlan(state, obligationId);
+  if (!plan || !plan.archived) {
+    return { reason: 'plan', message: 'Архивный график обязательства не найден.' };
+  }
+  return null;
+}
+
+/**
+ * Первая clamped-дата платежа строго после более поздней даты из today и
+ * сохранённой истории оплат/пропусков. Старт серии не догоняет пропущенное.
+ */
+export function obligationResumeStartDate(state, obligationId, today = todayISO()) {
+  const obligation = (state.obligations || []).find((item) => item.id === obligationId);
+  const plan = obligation && obligationPlan(state, obligationId);
+  if (!obligation || !plan) return null;
+
+  const latestStoredDate = (state.paymentOccurrences || [])
+    .filter((occurrence) => occurrence.planId === plan.id
+      && (occurrence.status === 'paid' || occurrence.status === 'skipped'))
+    .map((occurrence) => occurrence.date)
+    .filter((date) => typeof date === 'string' && ISO_DATE_RE.test(date))
+    .sort()
+    .at(-1);
+  const after = latestStoredDate && latestStoredDate > today ? latestStoredDate : today;
+  return firstPaymentDate(plan.anchorDay, addDaysISO(after, 1));
+}
+
 /**
  * Синтетический план для обхода дат, когда плана-проекции нет (битый
  * импорт): даты берутся из того же клампа якоря, что и у настоящего плана.
@@ -210,13 +290,14 @@ function fallbackDatePlan(obligation) {
  */
 export function projectObligationSchedule(state, obligationId, from, to, today = todayISO()) {
   const obligation = (state.obligations || []).find((item) => item.id === obligationId);
-  if (!obligation) return [];
+  if (!obligation || obligation.archived === true) return [];
 
   const horizon = scheduleHorizon(today);
   if (from > to || from > horizon) return [];
   const top = to > horizon ? horizon : to;
 
   const plan = obligationPlan(state, obligationId) || fallbackDatePlan(obligation);
+  if (plan.archived === true) return [];
   const dates = plannedDatesInRange(plan, from, top);
   if (!dates.length) return [];
 

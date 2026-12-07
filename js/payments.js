@@ -49,6 +49,27 @@ function projectionByDate(state, plan, top, today) {
   return new Map(chain.map((item) => [item.date, item]));
 }
 
+function archivedHistoryProjectionByDate(state, plan, to, today) {
+  const historicalPlan = { ...plan, archived: false };
+  const historicalState = {
+    ...state,
+    obligations: (state.obligations || []).map((obligation) => (
+      obligation.id === plan.obligationId ? { ...obligation, archived: false } : obligation
+    )),
+    plannedPayments: (state.plannedPayments || []).map((item) => (
+      item.id === plan.id ? historicalPlan : item
+    )),
+  };
+  const chain = projectObligationSchedule(
+    historicalState,
+    plan.obligationId,
+    seriesStartDate(historicalPlan),
+    to,
+    today,
+  );
+  return new Map(chain.map((item) => [item.date, item]));
+}
+
 function buildEntry(plan, date, stored, transactionById, today, projection = null) {
   const transaction = stored?.status === 'paid'
     ? transactionById.get(stored.transactionId) || null
@@ -89,6 +110,9 @@ export function collectOccurrences(state, from, to, today = todayISO()) {
   const entries = new Map();
 
   for (const plan of state.plannedPayments || []) {
+    // Archived obligation plans keep their stored history below, but no
+    // longer generate calendar, forecast, or upcoming rows.
+    if (plan.obligationId && plan.archived) continue;
     const top = datesTopFor(plan, to, today);
     if (from > top) continue;
 
@@ -115,6 +139,25 @@ export function collectOccurrences(state, from, to, today = todayISO()) {
     }
   }
 
+  // Archived stored-вхождения не генерируются, но для пропусков восстанавливаем
+  // сумму исторической проекции из условий и операций на дату срока.
+  const archivedHistoryTop = new Map();
+  for (const occurrence of state.paymentOccurrences || []) {
+    if (!isInRange(occurrence.date, from, to)) continue;
+    const plan = planById.get(occurrence.planId);
+    if (!plan?.obligationId || !plan.archived) continue;
+    const currentTop = archivedHistoryTop.get(plan.id);
+    if (!currentTop || occurrence.date > currentTop) archivedHistoryTop.set(plan.id, occurrence.date);
+  }
+  const archivedHistoryProjections = new Map();
+  for (const [planId, historyTop] of archivedHistoryTop) {
+    const plan = planById.get(planId);
+    archivedHistoryProjections.set(
+      planId,
+      archivedHistoryProjectionByDate(state, plan, historyTop, today),
+    );
+  }
+
   // Оплаченные вхождения остаются в истории даже после изменения графика серии.
   for (const occurrence of state.paymentOccurrences || []) {
     if (!isInRange(occurrence.date, from, to)) continue;
@@ -131,9 +174,17 @@ export function collectOccurrences(state, from, to, today = todayISO()) {
     const paidTransaction = occurrence.status === 'paid'
       ? transactionById.get(occurrence.transactionId)
       : null;
-    if (plan.obligationId && !paidTransaction) continue;
+    if (plan.obligationId && !plan.archived && !paidTransaction) continue;
 
-    entries.set(key, buildEntry(plan, occurrence.date, occurrence, transactionById, today));
+    const historicalProjection = archivedHistoryProjections.get(plan.id)?.get(occurrence.date) || null;
+    entries.set(key, buildEntry(
+      plan,
+      occurrence.date,
+      occurrence,
+      transactionById,
+      today,
+      historicalProjection,
+    ));
   }
 
   return [...entries.values()].sort((a, b) => (
@@ -237,6 +288,7 @@ export function buildPaymentForecast(state, { month, today = todayISO() } = {}) 
   let count = 0;
 
   for (const plan of state.plannedPayments || []) {
+    if (plan.obligationId && plan.archived) continue;
     const from = seriesStartDate(plan);
     const top = datesTopFor(plan, range.to, today);
     if (from > top) continue;

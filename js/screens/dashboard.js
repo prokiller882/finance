@@ -10,7 +10,10 @@ import {
 } from '../format.js';
 import { accountBalance } from '../reports/balanceSheet.js';
 import { buildDashboardOverview } from '../reports/overview.js';
-import { remainingAsOf } from '../obligations.js';
+import {
+  remainingAsOf, obligationArchiveRefusal, obligationRestoreRefusal,
+  obligationDeleteRefusal,
+} from '../obligations.js';
 import { createTransactionRow } from '../components/transactionRow.js';
 import { accountSubtitle, PAYMENT_STATUS_LABELS, saveFailureMessage } from '../labels.js';
 import { buildUpcomingPayments, paymentAmount, paymentTitle } from '../payments.js';
@@ -79,13 +82,16 @@ export function createDashboard(app) {
     // на overlay #/obligation/edit/{id}; тач-цель — .icon-btn ≥ 44 px.
     for (const obligation of obligations) {
       const remaining = remainingAsOf(state, obligation.id, todayISO()) ?? 0;
-      obligationsEl.append(el('li', { class: 'row' }, [
+      obligationsEl.append(el('li', {
+        class: `row${obligation.archived ? ' row--muted' : ''}`,
+      }, [
         el('div', { class: 'row__main' }, [
           el('span', { class: 'row__title', text: obligation.name }),
           el('span', {
             class: 'row__sub',
             text: `Платёж ${formatMoney(obligation.contractPayment, currency)} · ${obligation.paymentDay} числа`,
           }),
+          obligation.archived ? el('span', { class: 'row__sub', text: 'В архиве' }) : null,
         ]),
         el('span', { class: 'row__amount', text: formatMoney(remaining, currency) }),
         el('div', { class: 'row__actions' }, [
@@ -102,6 +108,31 @@ export function createDashboard(app) {
             attrs: { 'aria-label': `Корректировать остаток «${obligation.name}»` },
           }, [
             icon(['M12 5v14', 'M5 12h14']),
+          ]),
+          el('button', {
+            class: 'icon-btn',
+            type: 'button',
+            dataset: {
+              action: obligation.archived ? 'restore-obligation' : 'archive-obligation',
+              id: obligation.id,
+            },
+            attrs: {
+              'aria-label': obligation.archived
+                ? `Вернуть обязательство «${obligation.name}» из архива`
+                : `Архивировать обязательство «${obligation.name}»`,
+            },
+          }, [
+            icon(obligation.archived
+              ? ['M4 20h16', 'M6 20V9l6-5 6 5v11', 'M9 14l3-3 3 3', 'M12 11v6']
+              : ['M3 7h18v14H3z', 'M3 11h18', 'M10 15h4']),
+          ]),
+          el('button', {
+            class: 'icon-btn',
+            type: 'button',
+            dataset: { action: 'delete-obligation', id: obligation.id },
+            attrs: { 'aria-label': `Удалить обязательство «${obligation.name}»` },
+          }, [
+            icon(['M4 7h16', 'M10 11v6', 'M14 11v6', 'M5 7l1 14h12l1-14', 'M9 7V4h6v3']),
           ]),
         ]),
       ]));
@@ -233,8 +264,81 @@ export function createDashboard(app) {
 
       obligationsEl.addEventListener('click', (event) => {
         const button = event.target.closest('[data-action="add-obligation"]');
-        if (!button) return;
-        app.navigate('/obligation/add');
+        if (button) {
+          app.navigate('/obligation/add');
+          return;
+        }
+
+        const deleteAction = event.target.closest('[data-action="delete-obligation"]');
+        if (deleteAction) {
+          const { id } = deleteAction.dataset;
+          const refusal = obligationDeleteRefusal(app.state, id);
+          if (refusal) {
+            app.toast(refusal.message);
+            return;
+          }
+
+          const obligation = app.state.obligations.find((item) => item.id === id);
+          const rows = Array.from(obligationsEl.querySelectorAll('li.row'));
+          const rowIndex = rows.indexOf(deleteAction.closest('li.row'));
+          const confirmed = window.confirm(
+            `Удалить «${obligation.name}» вместе с графиком и корректировками? Операции и счета не затрагиваются.`,
+          );
+          if (!confirmed) return;
+
+          const result = app.actions.deleteObligationAggregate(id);
+          if (!result.ok) {
+            const currentRefusal = obligationDeleteRefusal(app.state, id);
+            app.toast(currentRefusal?.message || saveFailureMessage(result.reason));
+            return;
+          }
+
+          app.toast('Обязательство удалено');
+          const remainingRows = Array.from(obligationsEl.querySelectorAll('li.row'));
+          const focusRow = remainingRows[Math.min(rowIndex, remainingRows.length - 1)];
+          const focusTarget = focusRow?.querySelector('.row__actions a, .row__actions button')
+            || obligationsEl.querySelector('[data-action="add-obligation"]');
+          focusTarget?.focus();
+          return;
+        }
+
+        const action = event.target.closest(
+          '[data-action="archive-obligation"], [data-action="restore-obligation"]',
+        );
+        if (!action) return;
+        const { id } = action.dataset;
+        const isRestore = action.dataset.action === 'restore-obligation';
+        const refusal = isRestore
+          ? obligationRestoreRefusal(app.state, id)
+          : obligationArchiveRefusal(app.state, id);
+        if (refusal) {
+          app.toast(refusal.message);
+          return;
+        }
+
+        const obligation = app.state.obligations.find((item) => item.id === id);
+        const confirmed = isRestore
+          ? window.confirm(`Вернуть «${obligation.name}» из архива? График начнётся с ближайшей даты после сегодня и сохранённой истории.`)
+          : window.confirm(`Отправить «${obligation.name}» в архив? Будущие сохранённые вхождения удалятся, история на/до сегодня сохранится.`);
+        if (!confirmed) return;
+
+        const result = isRestore
+          ? app.actions.restoreObligation(id)
+          : app.actions.archiveObligation(id);
+        if (!result.ok) {
+          const currentRefusal = isRestore
+            ? obligationRestoreRefusal(app.state, id)
+            : obligationArchiveRefusal(app.state, id);
+          app.toast(currentRefusal?.message || saveFailureMessage(result.reason));
+          return;
+        }
+
+        app.toast(isRestore ? 'Обязательство возвращено из архива' : 'Обязательство отправлено в архив');
+        // commit синхронно перерисовывает обзор, поэтому возвращаем фокус
+        // на эквивалентное действие уже в новой строке.
+        const nextAction = Array.from(obligationsEl.querySelectorAll('button[data-action]'))
+          .find((item) => item.dataset.id === id);
+        nextAction?.focus();
       });
 
       recentEl.addEventListener('click', (event) => {

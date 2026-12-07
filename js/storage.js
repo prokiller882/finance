@@ -872,10 +872,19 @@ export function validateState(state) {
         addError(`${path}.obligationId`, 'Обязательство корректировки не найдено.');
         return;
       }
+      // Archived obligations reject new adjustments at the command boundary,
+      // but their immutable adjustment history remains valid in storage.
+      const adjustmentState = {
+        ...state,
+        obligations: state.obligations.map((item) => item.id === parsed.obligationId
+          ? { ...item, archived: false }
+          : item),
+      };
       const refusal = obligationAdjustmentRefusal(
         {
-          ...state,
-          obligationAdjustments: state.obligationAdjustments.filter((item) => item !== adjustment),
+          ...adjustmentState,
+          obligationAdjustments: adjustmentState.obligationAdjustments
+            .filter((item) => item !== adjustment),
         },
         parsed.obligationId,
         { delta: parsed.delta, date: parsed.date },
