@@ -126,7 +126,9 @@ export function collectOccurrences(state, from, to, today = todayISO()) {
       const projection = projections?.get(date) || null;
       // Дата без элемента проекции — записи нет вовсе: plan.amount для
       // плана с obligationId не fallback (последний платёж погашает долг).
-      if (projections && !projection && !stored) continue;
+      const hasPaidTransaction = stored?.status === 'paid'
+        && transactionById.has(stored.transactionId);
+      if (projections && !projection && !hasPaidTransaction) continue;
 
       entries.set(key, buildEntry(
         plan,

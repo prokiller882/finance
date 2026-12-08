@@ -54,6 +54,17 @@ const isNullableMinor = (value) => value === null
 const isNullableSignedMinor = (value) => value === null || Number.isSafeInteger(value);
 const isAnchorDay = (value) => Number.isInteger(value) && value >= 1 && value <= 31;
 const isPositiveMinor = (value) => Number.isSafeInteger(value) && value > 0;
+const OBLIGATION_PROJECTION_FIELDS = [
+  'type',
+  'amount',
+  'accountId',
+  'categoryId',
+  'note',
+  'recurrence',
+  'endDate',
+  'anchorDay',
+  'obligationId',
+];
 const isObligationName = (value) => typeof value === 'string'
   && value.trim().length >= 1
   && value.trim().length <= OBLIGATION_NAME_MAX_LENGTH;
@@ -448,8 +459,9 @@ export function migrate(data) {
     }).filter(Boolean),
   };
 
-  // История 2.2: у неархивного обязательства ровно один план-проекция.
-  // Копии из истории 2.1 плана не имеют — достраиваем идемпотентно и
+  // История 2.2: не более одного плана-проекции на обязательство; для
+  // неархивного долга он обязателен. Копии из 2.1 плана не имеют —
+  // достраиваем идемпотентно и
   // сообщаем в warnings; «Данные обновлены» покажет причину. Флаг архива
   // плана ровняется по обязательству: зеркальная пара — инвариант схемы.
   const plansByObligation = new Map();
@@ -496,12 +508,39 @@ export function migrate(data) {
       });
     }
 
+    let expectedProjection = null;
+    try {
+      const validObligation = Obligation.fromJSON(obligation).toJSON();
+      expectedProjection = projectionPlanInput(
+        validObligation,
+        toISO(new Date(validObligation.createdAt)),
+      );
+    } catch {
+      // Невалидное обязательство будет отклонено validateState ниже.
+    }
+
     for (const plan of linked) {
       if (plan.archived !== obligation.archived) {
         plan.archived = obligation.archived === true;
         warnings.push({
           path: `plannedPayments[${state.plannedPayments.indexOf(plan)}].archived`,
           message: 'Флаг архива плана-проекции не совпадает с обязательством — выровнен по обязательству.',
+        });
+      }
+
+      if (!expectedProjection) continue;
+      const repairedFields = [];
+      for (const field of OBLIGATION_PROJECTION_FIELDS) {
+        if (plan[field] !== expectedProjection[field]) {
+          plan[field] = expectedProjection[field];
+          repairedFields.push(field);
+        }
+      }
+      if (repairedFields.length) {
+        const planIndex = state.plannedPayments.indexOf(plan);
+        warnings.push({
+          path: `plannedPayments[${planIndex}]`,
+          message: `Поля плана-проекции не совпадали с обязательством — восстановлены: ${repairedFields.join(', ')}.`,
         });
       }
     }
@@ -740,7 +779,12 @@ export function validateState(state) {
       }
 
       if (plan.obligationId !== null) {
-        planLinks.push({ path, obligationId: plan.obligationId, archived: plan.archived });
+        planLinks.push({
+          path,
+          obligationId: plan.obligationId,
+          archived: plan.archived,
+          plan,
+        });
       }
     });
   }
@@ -824,9 +868,9 @@ export function validateState(state) {
   }
 
   // Инварианты плана-проекции (история 2.2): ссылка плана на существующее
-  // обязательство, равенство флагов архива и «ровно один активный план» у
-  // неархивного обязательства с долгом. Долг на today до эпика 3 не
-  // двигается — привязка к часам безвредна и пересматривается в эпике 3.
+  // обязательство, совпадение договорных полей, равенство флагов архива,
+  // максимум один связанный план и обязательный активный план у долга.
+  // Долг на today до эпика 3 не двигается — привязка к часам безвредна.
   for (const link of planLinks) {
     if (!obligationIds.has(link.obligationId)) {
       addError(`${link.path}.obligationId`, 'Обязательство платежа не найдено.');
@@ -836,25 +880,47 @@ export function validateState(state) {
   const projectionToday = todayISO();
   for (const { path, value: obligation } of parsedObligations) {
     const linked = planLinks.filter((link) => link.obligationId === obligation.id);
+    const expectedProjection = {
+      type: 'expense',
+      amount: obligation.contractPayment,
+      accountId: obligation.accountId,
+      categoryId: SYSTEM_INTEREST_CATEGORY_ID,
+      note: obligation.name,
+      recurrence: 'monthly',
+      endDate: null,
+      anchorDay: obligation.paymentDay,
+      obligationId: obligation.id,
+    };
     for (const link of linked) {
       if (link.archived !== obligation.archived) {
         addError(`${link.path}.archived`, 'Флаг архива плана-проекции должен совпадать с обязательством.');
       }
+      const mismatchedField = OBLIGATION_PROJECTION_FIELDS.find(
+        (field) => link.plan[field] !== expectedProjection[field],
+      );
+      if (mismatchedField) {
+        addError(
+          link.path,
+          `Поле ${mismatchedField} плана-проекции не совпадает с обязательством.`,
+        );
+      }
     }
 
-    if (obligation.archived) continue;
+    if (linked.length > 1) {
+      addError(path, 'У обязательства должен быть не более одного плана-проекции.');
+    } else if (!obligation.archived) {
+      const remaining = remainingAsOf(state, obligation.id, projectionToday);
+      if (remaining === null) continue;
 
-    const remaining = remainingAsOf(state, obligation.id, projectionToday);
-    if (remaining === null) continue;
-
-    const activePlans = linked.filter((link) => !link.archived).length;
-    if (remaining > 0 && activePlans !== 1) {
-      addError(
-        path,
-        activePlans === 0
-          ? 'У обязательства с долгом нет плана-проекции.'
-          : 'У обязательства с долгом должен быть ровно один план-проекция.',
-      );
+      const activePlans = linked.filter((link) => !link.archived).length;
+      if (remaining > 0 && activePlans !== 1) {
+        addError(
+          path,
+          activePlans === 0
+            ? 'У обязательства с долгом нет плана-проекции.'
+            : 'У обязательства с долгом должен быть ровно один план-проекция.',
+        );
+      }
     }
   }
 
